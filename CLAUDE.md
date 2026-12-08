@@ -9,12 +9,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 It is the sibling of the `wonders` project (`../wonders`, a 7 Wonders-style engine) and follows its
 tooling, layering and conventions; when in doubt, look at how `wonders` does it.
 
-**Status: planning.** Only the scaffold exists. The specification lives in `docs/`:
+**Status:** phase 1 of `ROADMAP.md` is done: the base game engine for 1–4 players and solo,
+records and replay, a random agent, and the CLI. The specification lives in `docs/`:
 
 * `docs/rules/ganz-schoen-clever.md`: the rules and the complete score sheet layout (the source
   of truth for the engine; its *Rule decisions* settle what the rulebook leaves open).
 * `docs/variants.md`: notes on the successor games and what they require of the core.
-* `docs/architecture.md`: the planned design.
+* `docs/architecture.md`: the design as built (and what is still planned).
 * `ROADMAP.md`: the order of work.
 
 ## Tooling & Commands
@@ -39,22 +40,46 @@ The `makefile` is the task runner (activate the venv first):
 editable), so an untracked file fails there: check `git status` for new files. JSON sheet data must
 be listed under `[tool.setuptools.package-data]`.
 
-The console entry point `clever` maps to `clever.cli:main` (a Click group; only `--version` and
-`--help` so far).
+The console entry point `clever` maps to `clever.cli:main`, a Click group: `clever play` (one game
+between agents, transcript + sheets + scores, `-r` saves the record), `clever replay <record.json>`,
+`clever sheet`.
 
-## Architecture (planned, see docs/architecture.md)
+## Architecture (details in docs/architecture.md)
 
-- `clever/sheets/`: sheet definitions as JSON (`data/<variant>.json`) + loader. **Content is data.**
-- `clever/areas/`: area kinds behind the colour areas, with uniform hooks (`entries`, `apply`,
-  `score`, `features`) in a registry. The engine never type-switches on a concrete kind; a new
-  mechanic is a new area kind (the analogue of `wonders`' effects).
-- `clever/engine/`: dice, **one turn coroutine as the single source of truth for turn order**
-  (yields `DecisionPoint`s; passive picks are one simultaneous decision), bonuses with chaining,
-  actions, scoring with foxes, observations, `GameRecord` (records every roll; replay uses no RNG).
-- `clever/agents/`, `clever/env/`: agent interface and baselines; Gym/PettingZoo-style envs.
-- Later: `clever/play/` (browser GUI), `clever/ml/` (optional torch).
+- `clever/sheets/`: `spec.py` parses `data/<id>.json` into a frozen `Sheet` (dice, wild die, rounds,
+  gifts, action tracks, `Rules` flags, `AreaSpec`s) and validates cross-references. Bonuses are
+  strings in the JSON (`"fox"`, `"reroll"`, `"X:blue"`, `"4:orange"`, `"X:yellow|blue|green"`, a list =
+  choice). **Content is data:** a new sheet is a JSON file.
+- `clever/areas/`: area kinds with uniform hooks (`accepts`, `die_value`, `entries(state, value)`,
+  `apply(state, field, value) -> bonuses`, `score`, `render`, `field_label`), registered in
+  `AREA_KINDS` (`grid`, `track`). Areas hold no player state; a player's area state is a `list[int]`
+  (`EMPTY` 0, `CROSS` -1, else the number). **The engine never type-switches on a kind**: a new
+  mechanic is a new kind or a new parameter.
+- `clever/engine/`: `Game.steps()` is **the single source of truth for turn order**: a coroutine
+  yielding `DecisionPoint(kind, seats)` (`ACTIVE_PICK`, `PASSIVE_PICK` simultaneous, `EXTRA_DIE`,
+  `BONUS`) and receiving `{seat: Action}`; `drive(game, policy)` runs it. Decisions with a single legal
+  action are taken automatically and are not yielded or recorded. Bonuses resolve through a queue
+  with chaining (`_resolve`). `dice.py`: a roll returns dice in landing order (solo tie-break);
+  `RandomDice(seed)` / `ScriptedDice(rolls)`. `record.py`: `GameRecord` stores every roll and
+  decision; `replay()` uses no RNG and checks the totals. `observation.py`: full public state, own
+  sheet first.
+- `clever/agents/`: `Agent.decide(observation) -> Action`, `RandomAgent`, `play_match`, registry
+  `AGENTS`.
+- `clever/render.py`: text sheets and score tables (CLI).
+- Planned: `clever/env/`, `clever/play/` (browser GUI), `clever/ml/` (optional torch).
 
 Import direction is one-way: sheets → areas → engine → agents → env.
+
+Invariants to keep:
+- Games are bit-identical from a seed (`tests/test_record.py` pins golden digests; update them only
+  for deliberate rule or agent changes). Every rule change needs the rules doc and a test.
+- **Caches** (`docs/architecture.md`, *Speed and caches*): a player's score and observation
+  `SheetView` are cached by `PlayerState.version`, which only `PlayerState.enter / add_fox / unlock /
+  spend` bump. Never change `areas`, `foxes`, `earned` or `used` directly (tests may, before anything
+  was scored or observed). Cached views are shared, so they stay read-only (tuples, mapping proxies).
+- `CompiledSheet` (areas, die routes, interned actions) is cached per sheet **object**
+  (`compile_sheet`), because `Sheet` equality ignores area parameters.
+- Never mutate a game's state outside the coroutine except in tests.
 
 ## Conventions
 

@@ -57,24 +57,28 @@ Effort estimates are in focused working days, judged by how `wonders` went.
 
 **Goal:** the complete *Ganz schön clever* for 1–4 players and solo, deterministic and replayable.
 
+**Status: done.** Everything below is in place except where noted; design in
+[`docs/architecture.md`](docs/architecture.md).
+
 1. **Sheet as data.** `clever/sheets/data/ganz_schoen_clever.json` transcribed from the rules file;
    a typed loader (`Sheet`, `AreaSpec`, `FieldSpec`, `BonusSpec`, `ActionTrackSpec`) with validation.
    Invariant tests catch transcription errors: 5 foxes, 7 sources each of reroll and extra die
    (matching the 7 track slots), point tables, round gifts.
-2. **Area kinds** behind the uniform hooks `entries` / `apply` / `score` / `features`, registered by
-   name: `grid` (yellow; blue with a sum value rule and a count-scored table), `threshold-track`
-   (green), `value-track` (orange with multipliers; purple with the "higher, reset after 6"
-   constraint as a parameter). Field-level and line-completion bonuses come back from `apply`.
-3. **Die use and entries.** A `DieUse` (colour, shown and used value, location, roll index, role,
-   partner value, dice sent to the platter) and `Entry` (area, field(s), value), rich enough for the
-   successors without changing the hooks.
+2. **Area kinds** behind the uniform hooks `entries` / `apply` / `score`, registered by name. Two
+   parameterised kinds cover all five areas: `grid` (yellow; blue with a sum value rule and a
+   count-scored table) and `track` (green's minimums, orange's multipliers, purple's "higher, reset
+   after 6"). Field-level and line-completion bonuses come back from `apply`. (`features` comes with
+   the encoders in phase 4.)
+3. **Die use.** *Deferred:* the hooks take the number a die stands for, which is all the base game
+   needs. A richer die-use object (roll index, role, shown vs used value, dice sent to the platter)
+   replaces it when the first successor game needs it (phase 7).
 4. **Bonuses and actions.** A resolution queue with chaining; automatic where the bonus leaves no
    choice (green X, orange/purple numbers), a `BONUS` decision where it does (yellow/blue X, black X
    and 6); forfeit when impossible. Action tracks: unlock, spend, timing windows.
 5. **The turn coroutine** (single source of truth, as `Game.age_steps` in `wonders`): rounds and
    gifts, active rolls with the platter, reroll, simultaneous passive picks with the fallback, extra
-   dice, end-of-game extras, solo turns. Decision kinds: `ROUND_GIFT`, `ACTIVE_PICK`, `PASSIVE_PICK`,
-   `EXTRA_DIE`, `BONUS`.
+   dice, solo turns. Decision kinds: `ACTIVE_PICK`, `PASSIVE_PICK` (simultaneous), `EXTRA_DIE`,
+   `BONUS` (which also covers the round-4 gift). Forced moves are taken automatically.
 6. **Actions and legality.** One `Action` model (die + target field, or a control: reroll, skip,
    stop, gift choice) and `Game.legal_actions(seat)`. A die placement is one decision, (die, area,
    field), not two, so the policy sees one mask.
@@ -89,11 +93,15 @@ Effort estimates are in focused working days, judged by how `wonders` went.
 **Done when:** every rule and every rule decision has a test (the rulebook's examples first);
 property tests over thousands of random games (no illegal entry, scores consistent, every record
 replays identically); throughput measured and recorded.
-**Effort:** ~5–6 days.
+**Result:** 96 tests; random games at ~1,760 (solo) / ~930 (2 players) / ~500 (4 players) per second
+on one core, observations included (`docs/architecture.md`, *Speed and caches*).
 
 ## 2. Agents and benchmark
 
-1. `Agent.decide(observation) -> Action` and `match.play_match`.
+1. `Agent.decide(observation) -> Action` and `match.play_match` (done in phase 1), plus
+   **`Game.fork()`**: a copy of a position, even mid-turn, for search and analysis. A full replay costs
+   0.35–0.9 ms per copy; restoring a snapshot taken at the turn's start and replaying only that
+   turn's few decisions should cost tens of µs.
 2. **Baselines:** `random`; `greedy` (most points now); area-focused archetypes (e.g. a yellow/blue
    "grid" player, a "track" player, a fox hunter) as cheap, diverse opponents.
 3. **`heuristic`:** a tuned value function: the marginal value of an entry to its area's final
@@ -127,8 +135,8 @@ clever are you?") is the headline.
 
 ## 4. Training environments
 
-* `ActionSpace`: fixed discrete per variant, about 425 actions for the base game: 6 dice × 60 field
-  slots, plus field slots for bonus placements without a die, plus controls.
+* `ActionSpace`: fixed discrete per variant, 395 actions for the base game: 6 dice × 56 fields,
+  one bonus placement per field, plus reroll, skip and stop.
   `mask(legal)` / `to_action(index)`.
 * `SoloEnv` (Gym-style, the first RL target), `CleverEnv` (PettingZoo-parallel-style, with the
   simultaneous passive decision), `SingleAgentEnv` (one learner, agent opponents), vector envs (sync

@@ -11,7 +11,7 @@
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license">
   <img src="https://img.shields.io/badge/code%20style-black-000000" alt="code style: black">
   <img src="https://img.shields.io/badge/types-mypy-2a6db2" alt="type-checked with mypy">
-  <img src="https://img.shields.io/badge/status-planning-lightgrey" alt="status: planning">
+  <img src="https://img.shields.io/badge/status-engine%20playable-yellowgreen" alt="status: engine playable">
 </p>
 
 > **Disclaimer.** This is an independent, non-commercial fan project. It is not affiliated with,
@@ -21,18 +21,28 @@
 
 ## Status
 
-**Planning.** Nothing is playable yet. This repository holds the rules reference, notes on the
-successor games, the architecture draft and the tooling (the same as `wonders`). See the
-[roadmap](ROADMAP.md) for what comes next.
+**The engine plays the base game** for 1–4 players and solo, with every rule from the rulebook,
+replayable game records and a random agent. Scripted agents, a benchmark, browser play and a
+trained network come next: see the [roadmap](ROADMAP.md).
+
+## Command line
+
+```
+clever play -n 2 -s 7                  # one game between random agents: transcript, sheets, scores
+clever play -n 1 -q                    # a solo game, only the score table
+clever play -n 3 -s 7 -r game.json     # save the game record
+clever replay game.json -v             # re-simulate a record and check its result
+clever sheet                           # the empty score sheet and the round gifts
+```
 
 ## Documentation
 
 * [Rules of *Ganz schön clever*](docs/rules/ganz-schoen-clever.md): the specification for the
-  engine, including the complete score sheet layout and the open rule questions.
+  engine, including the complete score sheet layout and the rule decisions.
 * [The successor games](docs/variants.md): *Doppelt so clever*, *Clever hoch drei*, *Clever 4ever*,
   and what they demand of the engine.
-* [Architecture (draft)](docs/architecture.md): packages, area kinds, the turn coroutine, records
-  and the action space.
+* [Architecture](docs/architecture.md): packages, area kinds, the turn coroutine, records and the
+  action space.
 
 ## Development
 

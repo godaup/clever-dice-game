@@ -14,3 +14,37 @@ def test_help() -> None:
     result = CliRunner().invoke(main, ['--help'])
     assert result.exit_code == 0
     assert 'clever' in result.output.lower()
+
+
+def test_play_quiet() -> None:
+    result = CliRunner().invoke(main, ['play', '-n', '3', '-s', '1', '-q'])
+    assert result.exit_code == 0, result.output
+    assert 'total' in result.output and result.output.count('random') == 3
+
+
+def test_play_transcript_and_sheets() -> None:
+    result = CliRunner().invoke(main, ['play', '-a', 'random,random', '-s', '2'])
+    assert result.exit_code == 0, result.output
+    assert 'Round 6' in result.output and 'P1 is active' in result.output and 'foxes' in result.output
+
+
+def test_play_record_and_replay(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    path = str(tmp_path / 'game.json')
+    played = CliRunner().invoke(main, ['play', '-n', '2', '-s', '4', '-q', '-r', path])
+    assert played.exit_code == 0, played.output
+    replayed = CliRunner().invoke(main, ['replay', path])
+    assert replayed.exit_code == 0, replayed.output
+    assert 'result matches the record' in replayed.output
+    assert played.output.split('\n\n')[0] == replayed.output.split('\n\n')[0]  # the same score table
+
+
+def test_unknown_agent() -> None:
+    result = CliRunner().invoke(main, ['play', '-a', 'genius'])
+    assert result.exit_code != 0
+    assert 'unknown agent' in result.output
+
+
+def test_sheet() -> None:
+    result = CliRunner().invoke(main, ['sheet'])
+    assert result.exit_code == 0, result.output
+    assert 'Ganz schön clever' in result.output and '-> fox' in result.output

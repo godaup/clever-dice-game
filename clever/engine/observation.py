@@ -1,0 +1,98 @@
+"""What a seat sees when it decides: the full public state (nothing in this game is hidden).
+
+Sheets are listed **from the observer's seat on** (own sheet first, then the next seats in turn
+order), so an agent's view does not depend on where it sits; ``seat_of(i)`` maps back.
+
+A player's :class:`SheetView` is cached until the sheet changes (``PlayerState.version``) and shared
+by every observation in between, so it is read-only throughout: tuples and mapping proxies.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import TYPE_CHECKING
+
+from clever.engine.actions import Action, DecisionKind
+from clever.engine.player import ScoreBreakdown
+
+if TYPE_CHECKING:
+    from clever.engine.game import Game
+
+
+@dataclass(frozen=True)
+class SheetView:
+    """One player's sheet: field states per area, foxes, actions and the current score."""
+
+    seat: int
+    areas: Mapping[str, tuple[int, ...]] = field(hash=False)
+    foxes: int
+    actions_earned: Mapping[str, int] = field(hash=False)
+    actions_used: Mapping[str, int] = field(hash=False)
+    score: ScoreBreakdown
+
+    def available(self, action: str) -> int:
+        return self.actions_earned[action] - self.actions_used[action]
+
+
+@dataclass(frozen=True)
+class Observation:
+    """The state from one seat's view, with the open decision and its legal actions."""
+
+    seat: int
+    players: int
+    round: int
+    rounds: int
+    active: int | None  # None in the solo game's passive turn
+    roll: int  # 1-3 while the active player rolls, else 0
+    decision: DecisionKind | None
+    legal: tuple[Action, ...]
+    dice: dict[str, tuple[int, str]] = field(hash=False)  # colour -> (value, location)
+    dice_fields: tuple[str, ...]
+    extra_used: frozenset[str]  # dice already taken as extra dice this turn part
+    sheets: tuple[SheetView, ...]  # own sheet first
+
+    @property
+    def own(self) -> SheetView:
+        return self.sheets[0]
+
+    def seat_of(self, index: int) -> int:
+        """The seat of ``sheets[index]``."""
+        return (self.seat + index) % self.players
+
+
+def build_observation(game: Game, seat: int) -> Observation:
+    sheets = []
+    for offset in range(game.n):
+        s = (seat + offset) % game.n
+        player = game.players[s]
+        cached = player.view
+        if cached is not None and cached[0] == player.version:
+            sheets.append(cached[1])
+            continue
+        view = SheetView(
+            seat=s,
+            areas=MappingProxyType({area_id: tuple(state) for area_id, state in player.areas.items()}),
+            foxes=player.foxes,
+            actions_earned=MappingProxyType(dict(player.earned)),
+            actions_used=MappingProxyType(dict(player.used)),
+            score=player.score(game.areas),
+        )
+        player.view = (player.version, view)
+        sheets.append(view)
+    decision = game.decision
+    return Observation(
+        seat=seat,
+        players=game.n,
+        round=game.round,
+        rounds=game.rounds,
+        active=game.active,
+        roll=game.roll_number,
+        decision=decision.kind if decision is not None and seat in decision.seats else None,
+        legal=tuple(game.legal.get(seat, ())),
+        dice={die: (game.values[die], game.location[die]) for die in game.sheet.dice},
+        dice_fields=tuple(game.dice_fields),
+        extra_used=frozenset(game.extra_used[seat]),
+        sheets=tuple(sheets),
+    )

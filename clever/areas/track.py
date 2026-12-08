@@ -1,0 +1,99 @@
+"""Track areas (green, orange, purple): fill the fields left to right without skipping.
+
+The area's JSON parameters are:
+
+* ``fields``: one object per field with optional ``min`` (the die must be at least this),
+  ``multiplier`` (the number entered is value × multiplier), ``bonus`` (earned on filling it) and
+  ``points`` (for ``score: last``).
+* ``order``: ``"increasing"`` makes every number strictly higher than the previous one, except
+  after ``reset_after`` (purple: anything may follow a 6).
+* ``score``: ``"sum"`` of the entered numbers, or ``"last"``: the points of the last filled field.
+
+An X (a mark without a number) fills the next field regardless of its minimum.
+"""
+
+from __future__ import annotations
+
+from clever.areas.base import CROSS, EMPTY, Area, State
+from clever.sheets import AreaSpec, Bonus, SheetError
+
+
+class TrackArea(Area):
+    """Fields filled in order; per-field minimums, multipliers and bonuses; sum or last-field score."""
+
+    def __init__(self, spec: AreaSpec, wild: str) -> None:
+        super().__init__(spec, wild)
+        p = spec.params
+        fields = p.get('fields')
+        if not fields:
+            raise SheetError(f'area {spec.id!r}: a track needs fields')
+        self.minimums: tuple[int, ...] = tuple(int(f.get('min', 1)) for f in fields)
+        self.multipliers: tuple[int, ...] = tuple(int(f.get('multiplier', 1)) for f in fields)
+        self.bonuses: tuple[Bonus | None, ...] = tuple(f.get('bonus') for f in fields)
+        self.points: tuple[int, ...] = tuple(int(f.get('points', 0)) for f in fields)
+        self.increasing = p.get('order') == 'increasing'
+        self.reset_after: int | None = p.get('reset_after')
+        self.scoring = p.get('score', 'sum')
+        if self.scoring not in ('sum', 'last'):
+            raise SheetError(f'area {spec.id!r}: unknown score {self.scoring!r}')
+        if self.increasing and any(m != 1 for m in self.multipliers):
+            raise SheetError(f'area {spec.id!r}: an increasing track cannot have multipliers')
+
+    @property
+    def size(self) -> int:
+        return len(self.minimums)
+
+    def next_field(self, state: State) -> int:
+        """The index of the next free field (``size`` when full)."""
+        try:
+            return state.index(EMPTY)
+        except ValueError:
+            return len(state)
+
+    def entries(self, state: State, value: int | None) -> list[int]:
+        f = self.next_field(state)
+        if f == len(state):
+            return []
+        if value is None:
+            return [f]
+        if value < self.minimums[f]:
+            return []
+        if self.increasing and f > 0:
+            previous = state[f - 1]
+            if previous != self.reset_after and value <= previous:
+                return []
+        return [f]
+
+    def apply(self, state: State, field: int, value: int | None) -> list[Bonus]:
+        state[field] = CROSS if value is None else value * self.multipliers[field]
+        bonus = self.bonuses[field]
+        return [bonus] if bonus is not None else []
+
+    def score(self, state: State) -> int:
+        if self.scoring == 'sum':
+            return sum(state) + state.count(CROSS)  # an X adds nothing (CROSS is -1)
+        filled = self.filled(state)
+        return self.points[filled - 1] if filled else 0
+
+    def field_label(self, field: int) -> str:
+        extra = ''
+        if self.multipliers[field] != 1:
+            extra = f' x{self.multipliers[field]}'
+        elif self.minimums[field] > 1:
+            extra = f' >={self.minimums[field]}'
+        return f'#{field + 1}{extra}'
+
+    def render(self, state: State) -> list[str]:
+        cells = []
+        for f, v in enumerate(state):
+            if v == CROSS:
+                cells.append('X')
+            elif v != EMPTY:
+                cells.append(str(v))
+            elif self.multipliers[f] != 1:
+                cells.append(f'x{self.multipliers[f]}')
+            elif self.minimums[f] > 1:
+                cells.append(f'>={self.minimums[f]}')
+            else:
+                cells.append('_')
+        return [' '.join(f'{c:>4}' for c in cells)]
