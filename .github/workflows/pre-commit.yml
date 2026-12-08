@@ -1,6 +1,10 @@
 # Runs the repo's pre-commit hooks (.pre-commit-config.yaml) as a CI gate, so
 # whitespace/CRLF/format/lint issues are caught even if a contributor never
 # installed the git hook locally.
+#
+# The hooks run without pre-commit/action: its last release (v3.0.1, 2024) uses
+# actions/cache@v4, which targets the deprecated Node.js 20. The steps below do
+# the same (install, cache the hook environments, run on all files).
 
 name: pre-commit
 
@@ -19,9 +23,18 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
-      - uses: pre-commit/action@v3.0.1
+      - name: Install pre-commit
+        run: python -m pip install pre-commit
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ env.pythonLocation }}-${{ hashFiles('.pre-commit-config.yaml') }}
+
+      - name: Run the hooks
+        run: pre-commit run --show-diff-on-failure --color=always --all-files

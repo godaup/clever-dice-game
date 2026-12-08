@@ -12,6 +12,9 @@
   changes (read-only, shared), areas and interned actions built once per sheet, indexed area lookups,
   no transcript text unless logging. Random games per second on one core: solo 1,190 → 1,760,
   2 players 560 → 930, 4 players 230 → 500.
+* CI actions on their Node.js 24 releases (`checkout` and `setup-python` v7, `upload-artifact` v7);
+  the pre-commit workflow runs the hooks itself with `actions/cache` v6 instead of
+  `pre-commit/action`, whose last release still uses the Node.js 20 `actions/cache` v4.
 * Repository scaffold: tooling as in `wonders` (pip + PEP 621, black/isort/flake8/mypy, tox, CI,
   pre-commit), the `clever` package layout and CLI stub.
 * Rules reference for *Ganz schön clever* with the complete score sheet layout
