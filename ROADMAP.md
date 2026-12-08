@@ -1,47 +1,224 @@
 # Roadmap
 
-Planned work, roughly in order. Finished work moves to `CHANGELOG.md`.
+The implementation plan, phase by phase. Finished work moves to `CHANGELOG.md`. The rules are
+specified in [`docs/rules/ganz-schoen-clever.md`](docs/rules/ganz-schoen-clever.md), the design in
+[`docs/architecture.md`](docs/architecture.md), and the successor games in
+[`docs/variants.md`](docs/variants.md).
 
-## 1. The base game engine
+## Ambition
 
-* A test for each of the settled [rule decisions](docs/rules/ganz-schoen-clever.md#rule-decisions).
-* `clever/sheets/data/ganz_schoen_clever.json`: the sheet as data (transcribed from the rules file)
-  and its loader.
-* Area kinds for the five areas, with tests from the rulebook's examples.
-* Dice, the turn coroutine (active rolls and platter, simultaneous passive picks, extra dice,
-  rerolls, bonus chains, round gifts), scoring with foxes, tie-break.
-* Solo mode with the rating table.
-* `GameRecord` with recorded rolls and deterministic replay; golden-digest determinism test.
-* CLI: `clever play` (one game between agents, transcript and scores), `clever replay`.
+The same as `wonders`, for a roll-and-write dice game:
+
+* **Players:** play in the browser against agents up to a trained network, alone (solo with the
+  rulebook's rating table) or at a table of up to four, with every game saved, an Elo rating,
+  achievements and an analysis of your moves afterwards.
+* **Developers:** a rules-exact, deterministic engine with a one-method agent interface,
+  Gym/PettingZoo environments with action masks, a benchmark with confidence intervals, and a bundled
+  network to beat, with submissions checked by CI and ranked on a leaderboard.
+* **Designers:** sheets are data, so new sheets (and, with plugins, new area kinds) can be built,
+  played and measured for balance.
+* **Light:** pure Python with `click` as its only runtime dependency; PyTorch optional.
+
+### What this game changes compared with `wonders`
+
+These differences shape the plan and are worth exploiting:
+
+1. **No hidden information.** Every sheet and die is public, and the only uncertainty is future
+   rolls. Search needs no world sampling (plain expectimax/MCTS over chance nodes), and move
+   analysis is exact up to sampling noise.
+2. **The solo game is a single-player MDP** with a published human scale (the rulebook rates
+   > 280 as "You're so clever!"). **Mean solo score** is a clean, opponent-free strength metric: the
+   first benchmark, the first RL target and the simplest leaderboard.
+3. **Dice are the only randomness.** With per-roll seeds, two agents can face the same dice
+   (common random numbers), which cuts benchmark variance sharply.
+4. **Interaction is indirect but real.** The active player's pick decides what lands on the platter
+   for everyone else, so good multiplayer play includes denial and feeding. That is the difference
+   between a solo optimiser and a table player.
+5. **Variants replace expansions.** The successor games are separate sheets, not combinable
+   add-ons: `Ruleset.of(...)` becomes a variant choice, and a network is trained per variant (or
+   conditioned on it).
+6. **Games are short and simple to simulate:** much higher throughput than `wonders` should be
+   possible (measured from phase 1 on).
+
+## Milestones
+
+| Version | Milestone | Phases |
+|---------|-----------|--------|
+| 0.1 | The base game is playable by agents, with records, replay and a benchmark | 1, 2 |
+| 0.2 | People can play it in the browser | 3 |
+| 0.3 | A bundled network that clearly beats the scripted agents | 4, 5 |
+| 0.4 | Analysis, Elo, achievements, German | 6 |
+| 0.5+ | The successor games, one per release | 7 |
+| later | Community: sheet builder, balance lab, contributions, leaderboard | 8, 9 |
+
+Effort estimates are in focused working days, judged by how `wonders` went.
+
+## 1. The engine (base game)
+
+**Goal:** the complete *Ganz schön clever* for 1–4 players and solo, deterministic and replayable.
+
+1. **Sheet as data.** `clever/sheets/data/ganz_schoen_clever.json` transcribed from the rules file;
+   a typed loader (`Sheet`, `AreaSpec`, `FieldSpec`, `BonusSpec`, `ActionTrackSpec`) with validation.
+   Invariant tests catch transcription errors: 5 foxes, 7 sources each of reroll and extra die
+   (matching the 7 track slots), point tables, round gifts.
+2. **Area kinds** behind the uniform hooks `entries` / `apply` / `score` / `features`, registered by
+   name: `grid` (yellow; blue with a sum value rule and a count-scored table), `threshold-track`
+   (green), `value-track` (orange with multipliers; purple with the "higher, reset after 6"
+   constraint as a parameter). Field-level and line-completion bonuses come back from `apply`.
+3. **Die use and entries.** A `DieUse` (colour, shown and used value, location, roll index, role,
+   partner value, dice sent to the platter) and `Entry` (area, field(s), value), rich enough for the
+   successors without changing the hooks.
+4. **Bonuses and actions.** A resolution queue with chaining; automatic where the bonus leaves no
+   choice (green X, orange/purple numbers), a `BONUS` decision where it does (yellow/blue X, black X
+   and 6); forfeit when impossible. Action tracks: unlock, spend, timing windows.
+5. **The turn coroutine** (single source of truth, as `Game.age_steps` in `wonders`): rounds and
+   gifts, active rolls with the platter, reroll, simultaneous passive picks with the fallback, extra
+   dice, end-of-game extras, solo turns. Decision kinds: `ROUND_GIFT`, `ACTIVE_PICK`, `PASSIVE_PICK`,
+   `EXTRA_DIE`, `BONUS`.
+6. **Actions and legality.** One `Action` model (die + target field, or a control: reroll, skip,
+   stop, gift choice) and `Game.legal_actions(seat)`. A die placement is one decision, (die, area,
+   field), not two, so the policy sees one mask.
+7. **Scoring:** areas, foxes, totals, tie-break, ranks; a `ScoreBreakdown` per seat.
+8. **Observation:** the full public state from one seat's view (own sheet first, then the others in
+   seat order), the open decision and its legal actions.
+9. **Records:** `GameRecord` with variant, seats, seed, every roll and every decision; `replay()`
+   without RNG; JSON round trip; a golden-digest determinism test.
+10. **CLI:** `clever play` (transcript, scores, `--record`), `clever replay`, `clever sheet` (a text
+    rendering of a sheet's state).
+
+**Done when:** every rule and every rule decision has a test (the rulebook's examples first);
+property tests over thousands of random games (no illegal entry, scores consistent, every record
+replays identically); throughput measured and recorded.
+**Effort:** ~5–6 days.
 
 ## 2. Agents and benchmark
 
-`Agent.decide(observation) -> action`; random and greedy baselines, a heuristic agent (marginal
-points, bonus and action value, fox potential, keeping options open for passive turns); `clever
-bench` with win rates and confidence intervals; the solo score distribution as a second yardstick
-(the rulebook's rating table gives a human reference).
+1. `Agent.decide(observation) -> Action` and `match.play_match`.
+2. **Baselines:** `random`; `greedy` (most points now); area-focused archetypes (e.g. a yellow/blue
+   "grid" player, a "track" player, a fox hunter) as cheap, diverse opponents.
+3. **`heuristic`:** a tuned value function: the marginal value of an entry to its area's final
+   score, bonus and action values (by rounds left), fox value tied to the weakest area, dice left
+   for the next rolls (taking a high die early burns the rest), and what the platter offers the
+   opponents.
+4. **`lookahead`:** expectimax over the next roll(s) with the heuristic at the leaves: the first
+   search agent, possible only because nothing is hidden.
+5. **Benchmark** (`clever bench`): multiplayer win rates with Wilson intervals, mean score and rank,
+   seat rotation; **solo mean score with a confidence interval** against the rulebook's scale;
+   common random numbers; multi-process (`-p`).
+6. `clever agents`; agent registry with picklable specs (as `AGENTS` in `wonders`).
 
-## 3. Training environments
+**Done when:** `heuristic` clearly beats `greedy` at the table and in solo; the solo score
+distributions of all agents are in the README.
+**Effort:** ~3–4 days.
 
-Fixed discrete action space with masks, single- and multi-agent envs, vector envs, as in `wonders`.
+## 3. Play in the browser (first version)
 
-## 4. Learned agent (optional `[ml]` extra)
+Earlier than in `wonders`: playing by hand is the best check of the rules, and the challenge ("how
+clever are you?") is the headline.
 
-Policy/value network, imitation from the heuristic agent, then PPO self-play; search over sampled
-future rolls (no hidden information, so no world sampling is needed).
+* `HumanSession` over the engine (agents play until the human must decide); a stdlib JSON server on
+  127.0.0.1 and a vanilla-JS page (`clever gui`), structured as in `wonders/play/`.
+* **The sheet rendered as SVG from the sheet data** (no publisher artwork): legal targets highlighted
+  for the selected die, bonus chains animated step by step, the dice tray, the platter and the
+  other players' sheets.
+* Solo mode with the rulebook's rating; a table of 2–4 with agents; game record download.
 
-## 5. Play in the browser
+**Effort:** ~4–5 days.
 
-A local GUI against the agents, as in `wonders` (`clever gui`).
+## 4. Training environments
 
-## 6. The successor games
+* `ActionSpace`: fixed discrete per variant, about 425 actions for the base game: 6 dice × 60 field
+  slots, plus field slots for bonus placements without a die, plus controls.
+  `mask(legal)` / `to_action(index)`.
+* `SoloEnv` (Gym-style, the first RL target), `CleverEnv` (PettingZoo-parallel-style, with the
+  simultaneous passive decision), `SingleAgentEnv` (one learner, agent opponents), vector envs (sync
+  and subprocess) with the `wonders` pool rules.
+* Encoders: a flat sheet encoding (field states, values, action tracks, round, dice and their
+  locations, phase), own sheet first; rewards `score` (solo), `margin`, `win`, `dense`.
 
-*Doppelt so clever*, *Clever hoch drei*, *Clever 4ever* as further sheets plus their new area kinds,
-bonus kinds and actions ([notes](docs/variants.md)). Each starts with a full rules reference with the
-sheet transcribed from the rulebook.
+**Effort:** ~2–3 days.
+
+## 5. The learned agent (`[ml]` extra)
+
+1. `PolicyValueNet` (masked policy + value MLP), checkpoints carrying the variant and action space.
+2. Imitation of `heuristic`, then **PPO in solo** (reward: final score), then **multiplayer PPO**
+   (margin, self-play league with scripted agents and snapshots, as in `wonders`).
+3. **Search:** network-guided expectimax/MCTS over chance nodes for the rolls. No determinisation
+   is needed, so search should help more here than in `wonders`; then distil it back into the network.
+4. **A bundled network** (`neural`) with head-to-head numbers in the README; the `pretrained/`,
+   `train` CLI and sweep tooling from `wonders`.
+5. A research question worth answering: **how high can a solo score go?** Where does the best agent
+   land on the rulebook's scale, and how far is that from the theoretical maximum?
+
+**Done when:** the bundled network beats the strongest scripted agent in head-to-head play and has
+the best solo mean score.
+**Effort:** ~6–8 days including training runs.
+
+## 6. The full play experience
+
+* **Analysis of my moves:** every decision rated by its expected loss in final score (solo) or
+  margin (table), from rollouts with shared future rolls; key moments with reasons ("forfeits the
+  fox", "burns two dice for the next roll", "feeds the next player a 6"); patterns over the game.
+* **Saved and resumable games**, **Elo** against agents with fixed ratings, **achievements**
+  (e.g. all five foxes, a full yellow grid, 300 in solo, beating the network).
+* **German** (the game's home language) for the GUI, sheet labels and the analysis, as in `wonders`'
+  i18n.
+* **Coach mode:** hints during a game, using the same move ratings.
+
+**Effort:** ~5–6 days.
+
+## 7. The successor games
+
+One release each, in order: *Doppelt so clever* → *Clever hoch drei* → *Clever 4ever*. Per game:
+
+1. A full rules reference with the sheet transcribed from the rulebook and its open points decided
+   (like the base game's).
+2. New area kinds (silver, two-state yellow, pair-difference green, bidirectional blue, turquoise,
+   brown with skips, region grid, two-row green, pink effects, …), bonus kinds (?-bonus, conditional
+   bonuses, track-end bonuses) and actions (return, number joker, polish), all through the existing
+   hooks, plus the per-variant rule flags (voluntary skip and decline, ordered dice fields).
+3. Agents: the scripted agents work through the hooks unchanged; tune the heuristic per variant.
+4. A network per variant (separate action spaces), or one model with a variant-conditioned encoder
+   if that proves to transfer.
+
+The generalisations in the first game's engine (`docs/variants.md`, *Consequences*) are what keeps
+this to about **3–5 days per game** instead of a rewrite.
+
+## 8. Community and designers
+
+* **Extensions** as in `wonders`: sheets as data folders, area kinds / agents as pip plugins, models
+  as files; versions and content hashes pinned in game records.
+* **Sheet builder** in the GUI: compose a sheet from the area kinds (values, multipliers, point
+  tables, bonus placements) with a live SVG preview, then play it immediately.
+* **Balance lab:** the value of every bonus, action and fox position in points, the strength of each
+  area for the strongest agents, and a "what if" comparison (change a point table, move a bonus) with
+  confidence intervals. It feeds the builder like the strength tools do in `wonders`.
+* **Contributions and leaderboard:** `clever ext check`, scorecards in CI, and a **solo leaderboard**
+  (mean score over a fixed seed set: fair, cheap and opponent-free) next to the head-to-head one.
+
+**Effort:** ~1–2 weeks.
+
+## 9. Later
+
+Ideas carried over from the `wonders` roadmap, which fit this game at least as well:
+
+* **No-install browser version:** Pyodide plus an ONNX network; the engine is small and fast, so
+  this should be easier than in `wonders`.
+* **Language models as players:** a text interface over the observation; a solo-score leaderboard of
+  LLMs is cheap to run and easy to compare.
+* **Difficulty levels and adaptive opponents** from scripted agents, snapshots and network
+  temperature.
+* **Table companion:** enter (or photograph) a paper score sheet and the dice, and get the best move
+  with an explanation. Paper sheets are a natural input for this game, unlike cards.
+* **Puzzles:** "find the best die" positions where search shows a clear gap.
+* **Accessibility:** the areas are colour-coded, so they also need a colour-blind palette with
+  patterns; keyboard play; screen reader labels.
 
 ## Open decisions
 
-* **Package and PyPI name:** the import package is `clever`, the distribution `clever-dice-game`;
-  check PyPI before the first release and add the release workflow from `wonders` then.
-* **Translations:** German names for the GUI (the game is German-first), as in `wonders`' i18n.
+* **Name and PyPI:** the import package `clever`, the distribution `clever-dice-game`; check PyPI
+  before 0.1 and add the release workflow from `wonders` then.
+* **Agent display names** for the GUI (in `wonders`: Fortuna, Odysseus, Pythia, …).
+* **One model per variant or one conditioned model:** decide in phase 7 by experiment.
+* **Performance:** start with plain dataclasses and cached legal entries; move to bitset field states
+  only if profiling in phase 4 shows the env workers are the bottleneck (as they were in `wonders`).

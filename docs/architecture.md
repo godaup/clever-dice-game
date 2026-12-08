@@ -101,7 +101,8 @@ A fixed discrete space per variant: `(die, area, field)` triples (the field inde
 plus the non-die actions (reroll, skip, stop, round-gift choices, bonus placement targets). Each
 decision comes with a mask. Base game: 6 dice × 60 field slots (16 yellow, of which the 4
 pre-crossed ones stay in the layout but are always masked, + 11 blue + 11 green + 11 orange + 11
-purple) plus a handful of control actions: under 400 actions in total, small for a policy head.
+purple) = 360 die placements, plus 60 field slots for bonus placements without a die (X bonuses,
+the round-4 gift), plus a handful of controls: about 425 actions, small for a policy head.
 
 ## Testing
 
