@@ -2,9 +2,9 @@
 
 **Caches:** a player's score and its observation view are cached until the sheet changes, keyed by
 :attr:`PlayerState.version`. Every change goes through :meth:`PlayerState.enter`,
-:meth:`~PlayerState.add_fox`, :meth:`~PlayerState.unlock` or :meth:`~PlayerState.spend`, which bump
-the version; never change ``areas``, ``foxes``, ``earned`` or ``used`` directly (tests may, before
-anything was scored or observed).
+:meth:`~PlayerState.add_fox`, :meth:`~PlayerState.unlock`, :meth:`~PlayerState.spend` or
+:meth:`~PlayerState.restore`, which bump the version; never change ``areas``, ``foxes``, ``earned``
+or ``used`` directly (tests may, before anything was scored or observed).
 """
 
 from __future__ import annotations
@@ -19,6 +19,10 @@ from clever.sheets import Bonus
 
 if TYPE_CHECKING:
     from clever.engine.observation import SheetView
+
+# A player's sheet as an immutable value: the area states (in the sheet's area order), foxes, and the
+# actions earned and used (in the sheet's action order).
+PlayerSnapshot = tuple[tuple[tuple[int, ...], ...], int, tuple[int, ...], tuple[int, ...]]
 
 
 @dataclass(frozen=True)
@@ -52,6 +56,21 @@ class PlayerState:
         self.version = 0  # bumped on every change; keys the caches
         self._score: tuple[int, ScoreBreakdown] | None = None
         self.view: tuple[int, SheetView] | None = None  # the observation's cached view (observation.py)
+        self._snapshot: tuple[int, PlayerSnapshot] | None = None
+
+    def copy(self) -> PlayerState:
+        """An independent duplicate, for agents to try moves on; the caches start empty."""
+        other = PlayerState.__new__(PlayerState)
+        other.areas = {area_id: list(state) for area_id, state in self.areas.items()}
+        other.foxes = self.foxes
+        other.tracks = self.tracks  # read-only
+        other.earned = dict(self.earned)
+        other.used = dict(self.used)
+        other.version = 0
+        other._score = None
+        other.view = None
+        other._snapshot = None
+        return other
 
     def enter(self, area: Area, field: int, value: int | None) -> list[Bonus]:
         """Fill a field of one of the sheet's areas; returns the bonuses earned."""
@@ -78,6 +97,29 @@ class PlayerState:
         if not self.available(action):
             raise ValueError(f'no {action} action available')
         self.used[action] += 1
+        self.version += 1
+
+    def snapshot(self) -> PlayerSnapshot:
+        """The sheet as an immutable value (cached until the sheet changes)."""
+        cached = self._snapshot
+        if cached is not None and cached[0] == self.version:
+            return cached[1]
+        snapshot = (
+            tuple(map(tuple, self.areas.values())),
+            self.foxes,
+            tuple(self.earned.values()),
+            tuple(self.used.values()),
+        )
+        self._snapshot = (self.version, snapshot)
+        return snapshot
+
+    def restore(self, snapshot: PlayerSnapshot) -> None:
+        """Set the sheet to a :meth:`snapshot` (of a sheet of the same variant)."""
+        areas, self.foxes, earned, used = snapshot
+        for state, saved in zip(self.areas.values(), areas, strict=True):
+            state[:] = saved
+        self.earned = dict(zip(self.earned, earned, strict=True))
+        self.used = dict(zip(self.used, used, strict=True))
         self.version += 1
 
     def score(self, areas: dict[str, Area]) -> ScoreBreakdown:

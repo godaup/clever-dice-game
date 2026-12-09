@@ -5,6 +5,15 @@
 ``{seat: Action}`` for the deciding seats; :func:`drive` runs it with a policy, and matches,
 replays and environments all go through it. A decision with exactly one legal action is taken
 automatically and never yielded (nor recorded), so every yielded decision is a real choice.
+A game can also hold its coroutine itself: :meth:`Game.start` and :meth:`Game.step`.
+
+**Positions and forks.** A round is played in *turns*: a seat's active turn with the passive turn
+that follows (solo: the active and the solo passive turn); the round's first turn includes its gifts.
+At the start of each turn, the game takes an immutable :class:`Snapshot` of its state and then
+remembers the turn's rolls and decisions. :meth:`Game.position` packs these into a :class:`Position`,
+a value that stays valid however the game goes on; :meth:`Position.fork` (and :meth:`Game.fork`)
+rebuilds a live game at that decision by restoring the snapshot and replaying the turn so far, which
+costs a few decisions rather than a whole game. This is what search agents build on.
 
 Rules follow ``docs/rules/ganz-schoen-clever.md`` including its *Rule decisions*.
 """
@@ -12,12 +21,13 @@ Rules follow ``docs/rules/ganz-schoen-clever.md`` including its *Rule decisions*
 from __future__ import annotations
 
 from collections.abc import Callable, Generator, Iterable, Sequence
-from typing import TYPE_CHECKING
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, NamedTuple
 
-from clever.areas import Area, build_areas
+from clever.areas import Area, State, build_areas
 from clever.engine.actions import REROLL, SKIP, STOP, Action, ActionKind, DecisionKind, DecisionPoint
-from clever.engine.dice import DiceSource, RandomDice, Roll
-from clever.engine.player import PlayerState, ScoreBreakdown, ranks
+from clever.engine.dice import ContinuedDice, DiceSource, RandomDice, Roll
+from clever.engine.player import PlayerSnapshot, PlayerState, ScoreBreakdown, ranks
 from clever.sheets import ACTION, CHOICE, FOX, MARK, Bonus, Sheet
 
 if TYPE_CHECKING:
@@ -33,12 +43,22 @@ EXTRA_DIE_ACTION = 'extra_die'
 ROLLS_PER_TURN = 3
 SOLO_PLATTER = 3  # the solo game's passive turn puts this many lowest dice on the platter
 
+# The parts of a turn (see the module docstring).
+GIFTS = 'gifts'
+ACTIVE = 'active'
+PASSIVE = 'passive'
+SOLO_PASSIVE = 'solo_passive'
+
 Steps = Generator[DecisionPoint, dict[int, Action], None]
 Placement = tuple[str, int, int | None]  # area, field, value (None = an X)
 
 
 class IllegalAction(ValueError):
     """An action that is not among the legal ones of the open decision."""
+
+
+def _illegal(seat: int, action: Action | None, kind: DecisionKind, legal: list[Action]) -> IllegalAction:
+    return IllegalAction(f'P{seat}: {action} is not legal in {kind.value}; legal: {[str(a) for a in legal]}')
 
 
 Route = tuple[str, Area, list[Action]]  # an area that takes a die, and its pick action per field
@@ -73,6 +93,30 @@ class CompiledSheet:
 _COMPILED: dict[int, tuple[Sheet, CompiledSheet]] = {}
 
 
+def pick_actions(
+    compiled: CompiledSheet, areas: dict[str, State], dice: Iterable[str], values: dict[str, int]
+) -> list[Action]:
+    """Every way to use one of the dice on a sheet with these area states (the dice showing ``values``)."""
+    actions = []
+    for die in dice:
+        for area_id, area, table in compiled.routes[die]:
+            for f in area.entries(areas[area_id], area.die_value(die, values)):
+                actions.append(table[f])
+    return actions
+
+
+def placements(areas: dict[str, Area], state: dict[str, State], bonus: Bonus) -> list[Placement]:
+    """Every field a mark / number bonus (or a choice of them) can go to."""
+    options = bonus.options if bonus.kind == CHOICE else (bonus,)
+    result: list[Placement] = []
+    for option in options:
+        value = None if option.kind == MARK else option.value
+        for area_id in option.areas:
+            for f in areas[area_id].entries(state[area_id], value):
+                result.append((area_id, f, value))
+    return result
+
+
 def compile_sheet(sheet: Sheet) -> CompiledSheet:
     """The sheet's :class:`CompiledSheet`, built on first use."""
     entry = _COMPILED.get(id(sheet))
@@ -80,6 +124,52 @@ def compile_sheet(sheet: Sheet) -> CompiledSheet:
         entry = (sheet, CompiledSheet(sheet))
         _COMPILED[id(sheet)] = entry
     return entry[1]
+
+
+class Snapshot(NamedTuple):
+    """A game's state at the start of a turn (immutable; restored by forks)."""
+
+    point: tuple[int, int]  # (round, index of the turn in the round)
+    players: tuple[PlayerSnapshot, ...]
+    values: tuple[int, ...]  # per die, in the sheet's dice order
+    location: tuple[str, ...]
+    dice_fields: tuple[str, ...]
+    part: str
+    active: int | None
+    roll_number: int
+
+
+@dataclass(frozen=True)
+class Position:
+    """An open decision of a game as a value.
+
+    It holds the snapshot of the decision's turn, then the turn's rolls and decisions so far, and stays
+    valid however the game it came from goes on.
+    """
+
+    sheet: Sheet = field(repr=False)
+    players: int
+    snapshot: Snapshot = field(repr=False)
+    rolls: tuple[Roll, ...] = field(repr=False)  # made in the turn so far
+    decisions: tuple[dict[int, Action], ...] = field(repr=False)  # taken in the turn so far
+
+    def fork(self, seed: int | None = None, dice: DiceSource | None = None, log: bool = False) -> Game:
+        """A live game at this decision; its later rolls come from ``dice`` (or ``RandomDice(seed)``).
+
+        The fork's :attr:`Game.rolls` start at the snapshot: forks are for search and analysis, records
+        for games played from the start.
+        """
+        source = dice if dice is not None else RandomDice(seed)
+        catch_up = ContinuedDice(self.rolls, source)
+        game = Game(self.sheet, self.players, dice=catch_up, log=log)
+        game._restore(self.snapshot)
+        game._steps = game.steps(start=self.snapshot)
+        decision = game._advance(None)
+        for answer in self.decisions:
+            decision = game._advance(answer)
+        if decision is None or catch_up.pending:
+            raise RuntimeError('the position does not replay to an open decision')  # pragma: no cover
+        return game
 
 
 class Game:
@@ -104,9 +194,8 @@ class Game:
         self.sheet = sheet
         self.n = players
         self.rounds = sheet.rounds_for(players)
-        compiled = compile_sheet(sheet)
+        compiled = self.compiled = compile_sheet(sheet)
         self.areas: dict[str, Area] = compiled.areas
-        self._routes = compiled.routes
         self._place_actions = compiled.place_actions
         self.players = [PlayerState(self.areas, sheet.actions) for _ in range(players)]
         self.dice_source: DiceSource = dice if dice is not None else RandomDice(seed)
@@ -115,6 +204,7 @@ class Game:
         self.location: dict[str, str] = {die: POOL for die in sheet.dice}
         self.dice_fields: list[str] = []  # the active player's dice fields, in order
         self.round = 0
+        self.part = GIFTS  # the part of the turn being played (GIFTS, ACTIVE, PASSIVE or SOLO_PASSIVE)
         self.active: int | None = None  # None during the solo game's passive turn
         self.roll_number = 0
         self.extra_used: dict[int, set[str]] = {seat: set() for seat in range(players)}
@@ -122,8 +212,15 @@ class Game:
         self.rolls: list[Roll] = []
         self.decision: DecisionPoint | None = None
         self.legal: dict[int, list[Action]] = {}
+        self.bonus: Bonus | None = None  # the bonus being placed, in a BONUS decision
         self.finished = False
         self.log: list[str] | None = [] if log else None
+
+        self._steps: Steps | None = None  # the coroutine, when the game holds it (start / step)
+        self._snapshot: Snapshot | None = None  # taken at the start of the current turn
+        self._turn_rolls = 0  # where the turn's rolls start in self.rolls
+        self._since: list[dict[int, Action]] = []  # the turn's decisions so far
+        self._checked: dict[int, Action] | None = None  # an answer step() has validated already
 
     # ------------------------------------------------------------------ public helpers
 
@@ -137,32 +234,132 @@ class Game:
         """The legal actions of a seat in the open decision (empty if it does not decide)."""
         return list(self.legal.get(seat, ()))
 
-    def observe(self, seat: int) -> Observation:
+    def observe(self, seat: int, position: bool = False) -> Observation:
+        """The game from a seat's view; with ``position``, it carries the :class:`Position` to fork."""
         from clever.engine.observation import build_observation
 
-        return build_observation(self, seat)
+        return build_observation(self, seat, position)
 
     def scores(self) -> list[ScoreBreakdown]:
         return [player.score(self.areas) for player in self.players]
+
+    # ------------------------------------------------------------------ stepping and forking
+
+    @property
+    def started(self) -> bool:
+        """Whether the game holds its coroutine (after :meth:`start`, and every fork)."""
+        return self._steps is not None
+
+    def start(self) -> DecisionPoint | None:
+        """Start the game; returns the first decision (``None`` if the game needs none)."""
+        if self._steps is not None:
+            raise RuntimeError('the game has already started')
+        self._steps = self.steps()
+        return self._advance(None)
+
+    def step(self, actions: dict[int, Action]) -> DecisionPoint | None:
+        """Answer the open decision with ``{seat: action}`` for its seats.
+
+        Returns the next decision, or ``None`` when the game is over. An illegal action raises
+        :class:`IllegalAction` and changes nothing, so the decision stays open.
+        """
+        decision = self.decision
+        if self._steps is None or decision is None:
+            raise RuntimeError('no open decision')
+        for seat in decision.seats:
+            action = actions.get(seat)
+            if action is None or action not in self.legal[seat]:
+                raise _illegal(seat, action, decision.kind, self.legal[seat])
+        self._checked = actions
+        return self._advance(actions)
+
+    def _advance(self, actions: dict[int, Action] | None) -> DecisionPoint | None:
+        assert self._steps is not None
+        try:
+            return next(self._steps) if actions is None else self._steps.send(actions)
+        except StopIteration:
+            return None
+
+    def position(self) -> Position:
+        """The open decision as a :class:`Position` (see the module docstring)."""
+        snapshot = self._snapshot
+        if self.decision is None or snapshot is None:
+            raise RuntimeError('a position is taken at an open decision')
+        return Position(self.sheet, self.n, snapshot, tuple(self.rolls[self._turn_rolls :]), tuple(self._since))
+
+    def fork(self, seed: int | None = None, dice: DiceSource | None = None, log: bool = False) -> Game:
+        """A live copy of the game at its open decision (continue it with :meth:`step`).
+
+        Its later rolls come from ``dice`` (or ``RandomDice(seed)``); see :meth:`Position.fork`.
+        """
+        return self.position().fork(seed, dice, log)
+
+    def _checkpoint(self, point: tuple[int, int]) -> None:
+        # values and location are kept in the sheet's dice order (see __init__ and _restore)
+        self._snapshot = Snapshot(
+            point,
+            tuple([player.snapshot() for player in self.players]),
+            tuple(self.values.values()),
+            tuple(self.location.values()),
+            tuple(self.dice_fields),
+            self.part,
+            self.active,
+            self.roll_number,
+        )
+        self._turn_rolls = len(self.rolls)
+        self._since = []
+
+    def _restore(self, snapshot: Snapshot) -> None:
+        for player, saved in zip(self.players, snapshot.players, strict=True):
+            player.restore(saved)
+        dice = self.sheet.dice
+        self.values = dict(zip(dice, snapshot.values, strict=True))
+        self.location = dict(zip(dice, snapshot.location, strict=True))
+        self.dice_fields = list(snapshot.dice_fields)
+        self.round = snapshot.point[0]
+        self.part = snapshot.part
+        self.active = snapshot.active
+        self.roll_number = snapshot.roll_number
+        self._snapshot = snapshot
+        self._turn_rolls = len(self.rolls)
 
     def ranks(self) -> list[int]:
         return ranks(self.scores())
 
     # ------------------------------------------------------------------ the coroutine
 
-    def steps(self) -> Steps:
-        """Play the whole game, yielding every real decision."""
-        for round_number in range(1, self.rounds + 1):
+    def turns(self) -> list[list[tuple[str, int]]]:
+        """A round's turns, each a list of ``(part, active seat)``.
+
+        A turn is a seat's active turn and the passive turn after it (solo: the active, then the solo
+        passive turn); the round's first turn starts with the gifts.
+        """
+        if self.n == 1:
+            return [[(GIFTS, 0), (ACTIVE, 0), (SOLO_PASSIVE, 0)]]
+        turns = [[(ACTIVE, seat), (PASSIVE, seat)] for seat in range(self.n)]
+        turns[0].insert(0, (GIFTS, 0))
+        return turns
+
+    def steps(self, start: Snapshot | None = None) -> Steps:
+        """Play the whole game, yielding every real decision; from a restored ``start`` snapshot on."""
+        turns = self.turns()
+        first_round, first_turn = start.point if start is not None else (1, 0)
+        for round_number in range(first_round, self.rounds + 1):
             self.round = round_number
-            self._say(f'Round {round_number}')
-            yield from self._gifts(round_number)
-            if self.n == 1:
-                yield from self._active_turn(0)
-                yield from self._solo_passive_turn()
-            else:
-                for seat in range(self.n):
-                    yield from self._active_turn(seat)
-                    yield from self._passive_turn(seat)
+            for index in range(first_turn if round_number == first_round else 0, len(turns)):
+                if start is None or (round_number, index) != start.point:
+                    self._checkpoint((round_number, index))
+                for part, seat in turns[index]:
+                    self.part = part
+                    if part == GIFTS:
+                        self._say(f'Round {round_number}')
+                        yield from self._gifts(round_number)
+                    elif part == ACTIVE:
+                        yield from self._active_turn(seat)
+                    elif part == PASSIVE:
+                        yield from self._passive_turn(seat)
+                    else:
+                        yield from self._solo_passive_turn()
         self.finished = True
         self.active = None
         if self.log is not None:
@@ -178,13 +375,13 @@ class Game:
             self.decision = DecisionPoint(kind, tuple(sorted(open_seats)))
             self.legal = open_seats
             answer = yield self.decision
+            checked, self._checked = answer is self._checked, None
             for seat, actions in open_seats.items():
                 action = answer.get(seat) if answer else None
-                if action is None or action not in actions:
-                    raise IllegalAction(
-                        f'P{seat}: {action} is not legal in {kind.value}; legal: {[str(a) for a in actions]}'
-                    )
-                chosen[seat] = action
+                if not checked and (action is None or action not in actions):
+                    raise _illegal(seat, action, kind, actions)
+                chosen[seat] = action  # type: ignore[assignment]
+            self._since.append(chosen)  # (never changed afterwards)
             self.decision = None
             self.legal = {}
         return chosen
@@ -211,26 +408,10 @@ class Game:
 
     def _picks(self, seat: int, dice: Iterable[str]) -> list[Action]:
         """Every way the seat can use one of the dice."""
-        state = self.players[seat].areas
-        values = self.values
-        actions = []
-        for die in dice:
-            for area_id, area, table in self._routes[die]:
-                for f in area.entries(state[area_id], area.die_value(die, values)):
-                    actions.append(table[f])
-        return actions
+        return pick_actions(self.compiled, self.players[seat].areas, dice, self.values)
 
     def _placements(self, seat: int, bonus: Bonus) -> list[Placement]:
-        """Every field a mark / number bonus (or a choice of them) can go to."""
-        options = bonus.options if bonus.kind == CHOICE else (bonus,)
-        state = self.players[seat].areas
-        placements: list[Placement] = []
-        for option in options:
-            value = None if option.kind == MARK else option.value
-            for area_id in option.areas:
-                for f in self.areas[area_id].entries(state[area_id], value):
-                    placements.append((area_id, f, value))
-        return placements
+        return placements(self.areas, self.players[seat].areas, bonus)
 
     # ------------------------------------------------------------------ entering and bonuses
 
@@ -266,12 +447,14 @@ class Game:
                 if self.log is not None:
                     self._say(f'  P{seat}: {bonus.action} action' + ('' if unlocked else ' (track full, lost)'))
             else:
-                placements = self._placements(seat, bonus)
-                if not placements:
+                options = self._placements(seat, bonus)
+                if not options:
                     self._say(f'  P{seat}: bonus {bonus.code} cannot be used and is lost')
                     continue
-                by_action = {self._place_actions[area_id][f]: (area_id, f, value) for area_id, f, value in placements}
+                by_action = {self._place_actions[area_id][f]: (area_id, f, value) for area_id, f, value in options}
+                self.bonus = bonus
                 chosen = (yield from self._ask(DecisionKind.BONUS, {seat: list(by_action)}))[seat]
+                self.bonus = None
                 area_id, f, value = by_action[chosen]
                 queue[0:0] = self._enter(seat, area_id, f, value)
 
@@ -291,7 +474,9 @@ class Game:
                     legal[seat] = list(options)
                 else:
                     self._say(f'  P{seat}: gift {gift.code} cannot be used and is lost')
+            self.bonus = gift
             chosen = yield from self._ask(DecisionKind.BONUS, legal)
+            self.bonus = None
             for seat in sorted(chosen):
                 area_id, f, value = placements[seat][chosen[seat]]
                 yield from self._resolve(seat, self._enter(seat, area_id, f, value))
@@ -411,15 +596,14 @@ Policy = Callable[[Game, DecisionPoint], dict[int, Action]]
 def drive(
     game: Game, policy: Policy, on_decision: Callable[[DecisionPoint, dict[int, Action]], None] | None = None
 ) -> Game:
-    """Play a game to the end, asking ``policy`` for every decision."""
-    steps = game.steps()
-    try:
-        decision = next(steps)
-        while True:
-            choice = policy(game, decision)
-            if on_decision is not None:
-                on_decision(decision, choice)
-            decision = steps.send(choice)
-    except StopIteration:
-        pass
+    """Play a game to the end, asking ``policy`` for every decision.
+
+    A started game (e.g. a fork) is played on from its open decision.
+    """
+    decision = game.decision if game.started else game.start()
+    while decision is not None:
+        choice = policy(game, decision)
+        if on_decision is not None:
+            on_decision(decision, choice)
+        decision = game.step(choice)
     return game

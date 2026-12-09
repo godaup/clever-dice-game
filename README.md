@@ -22,7 +22,8 @@
 ## Status
 
 **The engine plays the base game** for 1–4 players and solo, with every rule from the rulebook,
-replayable game records and a random agent. Scripted agents, a benchmark, browser play and a
+replayable game records, and copies of any position for search (`Game.fork`). Agents from random to
+a searching `lookahead` and a benchmark are in place; browser play, learning environments and a
 trained network come next: see the [roadmap](ROADMAP.md).
 
 ## Command line
@@ -33,7 +34,36 @@ clever play -n 1 -q                    # a solo game, only the score table
 clever play -n 3 -s 7 -r game.json     # save the game record
 clever replay game.json -v             # re-simulate a record and check its result
 clever sheet                           # the empty score sheet and the round gifts
+clever agents                          # the built-in agents
+clever play -a heuristic,greedy -s 3   # one game between two agents
+clever bench -a lookahead,heuristic -g 200 -p 8      # win rates at one table (seats rotate)
+clever bench -a heuristic,greedy --solo -g 500 -p 8  # solo scores on the same dice
 ```
+
+## Agents
+
+| Agent       | Plays |
+|-------------|-------|
+| `random`    | any legal move |
+| `greedy`    | the most points now; `grid`, `track` and `fox` weigh yellow/blue, green/purple or foxes higher |
+| `heuristic` | the projected final score of its sheet, the dice a pick leaves for the turn, sampled rerolls |
+| `lookahead` | the heuristic, plus expectimax over the next roll on copies of the game |
+
+Solo scores, 500 games each on the same dice (`clever bench --solo -g 500`, December 2026); the
+rulebook rates a solo game from below 140 up to above 280 in steps of 20:
+
+| Agent       | Mean (95%)  | 10th–90th percentile | Median | ≥ 160 | ≥ 200 | ≥ 240 |
+|-------------|-------------|----------------------|--------|-------|-------|-------|
+| `lookahead` | 207.5 ± 2.3 | 173–242              | 209    | 95%   | 64%   | 12%   |
+| `heuristic` | 197.3 ± 2.8 | 153–237              | 199    | 86%   | 50%   | 8%    |
+| `track`     | 108.5 ± 1.6 | 85–134               | 108    | 0.6%  | 0     | 0     |
+| `grid`      | 106.1 ± 1.5 | 85–129               | 105    | 0.2%  | 0     | 0     |
+| `greedy`    | 105.8 ± 1.3 | 88–127               | 105    | 0.2%  | 0     | 0     |
+| `fox`       | 105.7 ± 1.2 | 88–126               | 105    | 0.2%  | 0     | 0     |
+| `random`    | 75.3 ± 1.8  | 51–104               | 74     | 0     | 0     | 0     |
+
+At the table, `heuristic` wins every one of 400 two-player games against `greedy`, and `lookahead`
+wins 62.5% (95% interval 56–69%) of 200 against `heuristic`.
 
 ## Documentation
 
@@ -41,8 +71,8 @@ clever sheet                           # the empty score sheet and the round gif
   engine, including the complete score sheet layout and the rule decisions.
 * [The successor games](docs/variants.md): *Doppelt so clever*, *Clever hoch drei*, *Clever 4ever*,
   and what they demand of the engine.
-* [Architecture](docs/architecture.md): packages, area kinds, the turn coroutine, records and the
-  action space.
+* [Architecture](docs/architecture.md): packages, area kinds, the turn coroutine, positions and
+  forks, the agents and the benchmark, records and the action space.
 
 ## Development
 

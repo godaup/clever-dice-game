@@ -98,26 +98,35 @@ on one core, observations included (`docs/architecture.md`, *Speed and caches*).
 
 ## 2. Agents and benchmark
 
+**Status: done.** Design in [`docs/architecture.md`](docs/architecture.md) (*Positions and forks*,
+*Agents*).
+
 1. `Agent.decide(observation) -> Action` and `match.play_match` (done in phase 1), plus
-   **`Game.fork()`**: a copy of a position, even mid-turn, for search and analysis. A full replay costs
-   0.35–0.9 ms per copy; restoring a snapshot taken at the turn's start and replaying only that
-   turn's few decisions should cost tens of µs.
+   **`Game.fork()`**: a copy of a position, even mid-turn, for search and analysis. *Done:* a
+   snapshot per turn; `Game.position()` is an immutable, picklable value; a fork restores the
+   snapshot and replays the turn so far, ~50 µs (a full replay: 0.35–0.9 ms). `Game.start()` /
+   `step()` hold the coroutine; observations carry the bonus being placed and the turn part.
 2. **Baselines:** `random`; `greedy` (most points now); area-focused archetypes (e.g. a yellow/blue
-   "grid" player, a "track" player, a fox hunter) as cheap, diverse opponents.
+   "grid" player, a "track" player, a fox hunter) as cheap, diverse opponents. *Done:* `grid`,
+   `track`, `fox` as weighted greedy players.
 3. **`heuristic`:** a tuned value function: the marginal value of an entry to its area's final
    score, bonus and action values (by rounds left), fox value tied to the weakest area, dice left
    for the next rolls (taking a high die early burns the rest), and what the platter offers the
-   opponents.
+   opponents. *Done* (`agents/value.py`), except the platter term, which waits for a table-play
+   benchmark worth tuning it on; the weights come from a coordinate search on paired solo games.
 4. **`lookahead`:** expectimax over the next roll(s) with the heuristic at the leaves: the first
-   search agent, possible only because nothing is hidden.
+   search agent, possible only because nothing is hidden. *Done:* the next roll, sampled with common
+   random numbers, on forks; every candidate is valued at the end of the active turn.
 5. **Benchmark** (`clever bench`): multiplayer win rates with Wilson intervals, mean score and rank,
    seat rotation; **solo mean score with a confidence interval** against the rulebook's scale;
-   common random numbers; multi-process (`-p`).
-6. `clever agents`; agent registry with picklable specs (as `AGENTS` in `wonders`).
+   common random numbers; multi-process (`-p`). *Done*, plus the paired solo difference.
+6. `clever agents`; agent registry with picklable specs (as `AGENTS` in `wonders`). *Done.*
 
 **Done when:** `heuristic` clearly beats `greedy` at the table and in solo; the solo score
 distributions of all agents are in the README.
-**Effort:** ~3–4 days.
+**Result:** solo means on the same 500 dice seeds: `lookahead` 207.5, `heuristic` 197.3, `greedy`
+105.8, `random` 75.3; `heuristic` wins 100% of 2-player games against `greedy`, `lookahead` 62.5%
+against `heuristic`. 142 tests.
 
 ## 3. Play in the browser (first version)
 

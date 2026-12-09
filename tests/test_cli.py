@@ -48,3 +48,33 @@ def test_sheet() -> None:
     result = CliRunner().invoke(main, ['sheet'])
     assert result.exit_code == 0, result.output
     assert 'Ganz schön clever' in result.output and '-> fox' in result.output
+
+
+def test_agents_lists_the_registry() -> None:
+    result = CliRunner().invoke(main, ['agents'])
+    assert result.exit_code == 0
+    assert all(name in result.output for name in ('random', 'greedy', 'heuristic', 'lookahead'))
+
+
+def test_bench_at_a_table() -> None:
+    result = CliRunner().invoke(main, ['bench', '-a', 'greedy,random', '-g', '4'])
+    assert result.exit_code == 0, result.output
+    assert '4 games, 2 players' in result.output and 'win%' in result.output
+
+
+def test_bench_solo() -> None:
+    result = CliRunner().invoke(main, ['bench', '-a', 'greedy,fox', '--solo', '-g', '3'])
+    assert result.exit_code == 0, result.output
+    assert '3 solo games per agent' in result.output and 'vs greedy' in result.output
+
+
+def test_bench_checks_the_lineup() -> None:
+    assert 'unknown agent' in CliRunner().invoke(main, ['bench', '-a', 'genius']).output
+    assert '2 to 4 seats' in CliRunner().invoke(main, ['bench', '-a', 'random,' * 4 + 'random']).output
+    assert 'once' in CliRunner().invoke(main, ['bench', '-a', 'random,random', '--solo']).output
+
+
+def test_play_search_agents() -> None:
+    result = CliRunner().invoke(main, ['play', '-a', 'heuristic,lookahead', '-s', '1', '-q'])
+    assert result.exit_code == 0, result.output
+    assert 'heuristic' in result.output and 'lookahead' in result.output

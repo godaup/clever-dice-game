@@ -46,3 +46,18 @@ class ScriptedDice:
         if sorted(d for d, _ in result) != sorted(dice):
             raise ValueError(f'the record rolls {[d for d, _ in result]}, the game rolls {list(dice)}')
         return [(d, int(v)) for d, v in result]
+
+
+class ContinuedDice:
+    """Replays recorded rolls first, then rolls from another source (how a fork catches up)."""
+
+    def __init__(self, rolls: Sequence[Roll], then: DiceSource) -> None:
+        self._recorded = ScriptedDice(rolls)
+        self.pending = len(rolls)  # recorded rolls not yet replayed
+        self.then = then
+
+    def roll(self, dice: Sequence[str]) -> Roll:
+        if self.pending:
+            self.pending -= 1
+            return self._recorded.roll(dice)
+        return self.then.roll(dice)

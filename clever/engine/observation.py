@@ -16,9 +16,10 @@ from typing import TYPE_CHECKING
 
 from clever.engine.actions import Action, DecisionKind
 from clever.engine.player import ScoreBreakdown
+from clever.sheets import Bonus, Sheet
 
 if TYPE_CHECKING:
-    from clever.engine.game import Game
+    from clever.engine.game import Game, Position
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,7 @@ class Observation:
     players: int
     round: int
     rounds: int
+    part: str  # the part of the turn: gifts, active, passive or solo_passive (clever.engine.game)
     active: int | None  # None in the solo game's passive turn
     roll: int  # 1-3 while the active player rolls, else 0
     decision: DecisionKind | None
@@ -52,6 +54,9 @@ class Observation:
     dice_fields: tuple[str, ...]
     extra_used: frozenset[str]  # dice already taken as extra dice this turn part
     sheets: tuple[SheetView, ...]  # own sheet first
+    bonus: Bonus | None  # in a BONUS decision: the bonus being placed (what a place action enters)
+    sheet: Sheet = field(repr=False)  # the variant
+    position: Position | None = field(default=None, repr=False, compare=False)  # on request, to fork
 
     @property
     def own(self) -> SheetView:
@@ -62,7 +67,7 @@ class Observation:
         return (self.seat + index) % self.players
 
 
-def build_observation(game: Game, seat: int) -> Observation:
+def build_observation(game: Game, seat: int, position: bool = False) -> Observation:
     sheets = []
     for offset in range(game.n):
         s = (seat + offset) % game.n
@@ -87,6 +92,7 @@ def build_observation(game: Game, seat: int) -> Observation:
         players=game.n,
         round=game.round,
         rounds=game.rounds,
+        part=game.part,
         active=game.active,
         roll=game.roll_number,
         decision=decision.kind if decision is not None and seat in decision.seats else None,
@@ -95,4 +101,7 @@ def build_observation(game: Game, seat: int) -> Observation:
         dice_fields=tuple(game.dice_fields),
         extra_used=frozenset(game.extra_used[seat]),
         sheets=tuple(sheets),
+        bonus=game.bonus if decision is not None and decision.kind is DecisionKind.BONUS else None,
+        sheet=game.sheet,
+        position=game.position() if position and decision is not None else None,
     )

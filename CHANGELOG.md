@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+* **Agents and benchmark** (phase 2): `heuristic`, a value function projecting the final score (the
+  picks to come spread over the areas, line and field potentials, fox value from the weakest area,
+  the dice economy of the active turn, sampled rerolls), with weights from a coordinate search;
+  `lookahead`, expectimax over the next roll on forks of the real game; `greedy` and the archetypes
+  `grid`, `track`, `fox`; an agent registry with picklable specs; `clever agents` and `clever bench`
+  (table: seat rotation, Wilson intervals; solo: the same dice, paired differences; `-p`
+  processes). Solo means on 500 seeds: lookahead 207.5, heuristic 197.3, greedy 105.8, random 75.3.
+* **Positions and forks:** a snapshot per turn, `Game.position()` (immutable, picklable),
+  `Position.fork()` / `Game.fork()` at any decision in ~50 µs; `Game.start()` / `step()`;
+  observations tell the bonus being placed, the turn part and the sheet, and the position on
+  request; the legality rules `pick_actions` / `placements` are public. Random games run ~8–14%
+  slower for this.
 * **The base game engine** (phase 1): the *Ganz schön clever* sheet as JSON data with a validating
   loader; the `grid` and `track` area kinds; the turn coroutine with the silver platter, rerolls,
   simultaneous passive picks with the fallback, extra dice, bonus chains, the round gifts, the solo

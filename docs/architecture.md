@@ -23,12 +23,13 @@ clever/
   areas/     area kinds: the behaviour behind a colour area (base.py hooks, grid.py, track.py, registry)
   engine/    dice.py, actions.py, player.py (state, scoring), game.py (the coroutine),
              observation.py, record.py
-  agents/    Agent interface, RandomAgent, play_match (scripted agents and the benchmark: planned)
+  agents/    Agent interface and registry (picklable specs), baselines (random, greedy and archetypes),
+             the value function (value.py), heuristic, lookahead (search on forks), play_match, bench
   env/       (planned) Gym-/PettingZoo-style environments with action masks, vector envs
   play/      (planned) local browser play, like wonders' GUI
   ml/        (planned, optional torch) policy/value network, training
   render.py  plain-text sheets and score tables
-  cli.py     `clever play | replay | sheet`
+  cli.py     `clever play | replay | sheet | agents | bench`
 ```
 
 Import direction is one-way: `sheets` → `areas` → `engine` → `agents` → `env` → `play`/`ml`.
@@ -74,7 +75,9 @@ variant needs it, so the base game carries no unused fields.
 
 As in `wonders` (`Game.age_steps`), **one coroutine is the single source of truth for turn order**:
 `Game.steps()` yields a `DecisionPoint(kind, seats)` and receives `{seat: Action}`. `drive(game,
-policy)` runs it; matches, replays and (later) the environments all go through it.
+policy)` runs it; matches, replays and (later) the environments all go through it. A game can also
+hold its coroutine itself: `Game.start()` returns the first decision and `Game.step({seat: action})`
+the next one (an illegal action raises `IllegalAction` and leaves the decision open).
 `Game.legal_actions(seat)` lists the open decision's choices.
 
 | Kind           | Who                                      | Choices |
@@ -94,13 +97,34 @@ policy)` runs it; matches, replays and (later) the environments all go through i
 * Solo: every round is an active turn, then a passive turn (roll all six; the three lowest go to the
   platter, ties broken by landing order; the other three serve as the dice fields for the fallback).
 
+## Positions and forks
+
+A round is played in **turns**: a seat's active turn with the passive turn after it (solo: the
+active and the solo passive turn); the round's first turn includes its gifts (`Game.turns()`,
+`Game.part`). At the start of every turn the game takes an immutable `Snapshot` (the sheets, the
+dice, the active seat) and then keeps the turn's rolls and decisions.
+
+* `Game.position()` packs the snapshot and the turn so far into a `Position`: an immutable,
+  picklable value that stays valid however the game goes on.
+* `Position.fork(seed | dice)` (and `Game.fork`) restores the snapshot in a new game and replays the
+  turn so far: a live game at the same decision, whose later rolls come from the given dice. A fork
+  of a fork works the same way. A fork's `rolls` start at its snapshot: forks are for search and
+  analysis, records for games from the start.
+* `tests/test_fork.py` forks every decision of random games (1–4 players) and continues each fork
+  with the recorded rolls and decisions: it must show the same observation and end in the same game.
+
+Snapshots are taken per turn rather than per part to keep their cost down (a player's part is
+copied only if the sheet changed since, keyed by `PlayerState.version`); see *Speed and caches*.
+
 ## Observation, information and randomness
 
 The game has **no hidden information**: every sheet and every die is public, and the only
 uncertainty is future rolls. `Game.observe(seat)` gives the full public state from one seat's view:
 the sheets **from the observer's seat on** (own sheet first), every die's value and location, the
-dice fields in order, the extra dice already taken, round and roll, and the open decision with its
-legal actions. Search agents can sample future rolls directly; no world sampling is needed.
+dice fields in order, the extra dice already taken, round, part and roll, the open decision with its
+legal actions, in a `BONUS` decision the bonus being placed (what a `place` action enters), and the
+sheet (variant). Search agents can sample future rolls directly; no world sampling is needed: an
+agent with `needs_position` gets the `Position` in its observations and forks the real game.
 
 ## Determinism and records
 
@@ -112,6 +136,39 @@ legal actions. Search agents can sample future rolls directly; no world sampling
   it checks the totals. Actions are stored compactly (`["pick", "white", "blue", 4]`).
 * A golden-digest test pins that games stay bit-identical (`tests/test_record.py`; update it only for
   deliberate rule or agent changes).
+
+## Agents
+
+`Agent.decide(observation) -> Action`; `reset(seed)` before every game. `AGENTS` maps names to
+picklable `AgentSpec` recipes (`clever agents` lists them), so benchmark games run in worker
+processes.
+
+* `random`: any legal move.
+* `greedy`: the most points now (never rerolls); the archetypes `grid` (yellow and blue points count
+  double), `track` (green and purple) and `fox` (fox points triple) are cheap, diverse opponents.
+* `heuristic`: one move ahead with a **value function** (`agents/value.py`): the sheet's projected
+  final score. The player's picks still to come (`Clock`, counted from the turn structure) and the
+  bonus entries they bring are spread over the areas with room; a grid is worth its points plus each
+  unfinished line's points and bonus times the chance its free fields fill, with count points read
+  off at the expected final count (a mark is worth the slope there); a track is worth its points
+  plus the expected entries of the fields it will reach (harder minimums cost more picks), their
+  bonuses and the points of the expected last field; foxes are worth the weakest projected area.
+  Active picks are also credited with the dice they leave for the turn's later rolls (the dice
+  economy: a high die early sends the rest to the platter), rerolls are rated by sampled outcomes.
+  All constants are `Weights` fields, tuned by coordinate search on paired solo games.
+* `lookahead`: expectimax over the next roll for active picks. The heuristic's best few actions
+  (plus a reroll) are each played in forks of the real position, with sampled rolls that are the
+  same for every candidate (common random numbers); the value is the heuristic's at the next
+  decision. Everything else is the heuristic's.
+
+Agents try moves on a copy of their own sheet with the engine's own rules (`pick_actions`,
+`placements`, `PlayerState.enter / copy`), so nothing about legality is duplicated.
+
+**Benchmark** (`clever bench`, `agents/bench.py`): at a table, every dice seed is played once per
+seat rotation (common random numbers), with win rates and 95% Wilson intervals, mean score, rank and
+points per area; solo, every agent plays the same seeds, with the mean score's 95% interval and the
+paired difference to the first agent. Results depend only on `(seed, game index)`, so `-p`
+processes change nothing but the time.
 
 ## Action space for learning *(planned, phase 4)*
 
@@ -125,26 +182,33 @@ Random agents, one core, Python 3.14 (December 2026):
 
 | Players | Games/s with an observation per decision | Engine only |
 |---------|------------------------------------------|-------------|
-| 1       | ~1,760                                   | ~3,280      |
-| 2       | ~930                                     | ~1,880      |
-| 4       | ~500                                     | ~1,090      |
+| 1       | ~1,510                                   | ~2,690      |
+| 2       | ~780                                     | ~1,590      |
+| 4       | ~410                                     | ~890        |
+
+The turn snapshots for forks cost about 5% of this; the observation's new fields and the public
+legality functions a few percent more (phase 1 measured ~1,650 / 900 / 470 with observations). A
+fork costs about 50 µs (median; a full replay from the start: 0.35–0.9 ms), a `Position` about 1 µs.
+Agents dominate any real use: per core, `greedy` plays ~450 solo games/s (~100 with 4 players),
+`heuristic` ~65 (~22), `lookahead` ~1.4 (~0.6).
 
 What keeps it fast (games stay bit-identical; the golden digests pin that):
 
 * **Per sheet, once** (`CompiledSheet`, cached by sheet *object*, since `Sheet` equality ignores area
   parameters): the area objects, per die the areas that take it, and interned `Action` objects for
   every pick and placement, so listing legal moves allocates no actions.
-* **Per player, until the sheet changes:** the score and the observation's `SheetView`, keyed by
-  `PlayerState.version`. Every change goes through `PlayerState.enter / add_fox / unlock / spend`,
-  which bump it; nothing else may change a sheet. Cached views are shared between observations, so
-  they are read-only (tuples and mapping proxies).
+* **Per player, until the sheet changes:** the score, the observation's `SheetView` and the snapshot,
+  keyed by `PlayerState.version`. Every change goes through `PlayerState.enter / add_fox / unlock /
+  spend / restore`, which bump it; nothing else may change a sheet. Cached views are shared between
+  observations, so they are read-only (tuples and mapping proxies).
+* **Per turn:** one snapshot (not per part), built as a named tuple.
 * Grid fields are indexed by number; track lookups and counts use list built-ins; no transcript text
   is built unless the game logs.
+* **In the value function, per decision:** bonus values are computed once per clock and every area's
+  value is cached by its state and budget, so trying a move re-projects only the areas it changes.
 
-Observations are still about half of the time. The phase-4 encoders should therefore read
-`PlayerState` directly rather than build `Observation`s. Copying a position mid-turn (for search
-and analysis) currently means a full replay (0.35 ms solo, 0.9 ms with 4 players); a cheaper
-`Game.fork()` (a snapshot at the turn's start plus a replay of that turn only) is planned for phase 2.
+Observations are still about half of the engine's time. The phase-4 encoders should therefore read
+`PlayerState` directly rather than build `Observation`s.
 
 ## Testing
 
@@ -159,3 +223,7 @@ and analysis) currently means a full replay (0.35 ms solo, 0.9 ms with 4 players
   replay exactly from their JSON records; golden digests.
 * `tests/test_caches.py`: cached scores and views always equal a fresh computation during play, are
   read-only, and are never shared between different sheet objects.
+* `tests/test_fork.py`: stepping, positions and forks (a fork at every decision continues exactly).
+* `tests/test_agents.py`: every agent plays whole games reproducibly; the clock, the value function
+  (it equals the score at the end), greedy's choice, heuristic over greedy on the same dice,
+  lookahead's forks, the benchmark's rotation, pairing and process independence.

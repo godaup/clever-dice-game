@@ -11,6 +11,7 @@ class Agent:
     """Decides one move from an observation. Subclasses implement :meth:`decide`."""
 
     name = 'agent'
+    needs_position = False  # search agents: observations then carry the position to fork
 
     def decide(self, observation: Observation) -> Action:
         """Return one of ``observation.legal``."""

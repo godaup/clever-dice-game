@@ -9,8 +9,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 It is the sibling of the `wonders` project (`../wonders`, a 7 Wonders-style engine) and follows its
 tooling, layering and conventions; when in doubt, look at how `wonders` does it.
 
-**Status:** phase 1 of `ROADMAP.md` is done: the base game engine for 1–4 players and solo,
-records and replay, a random agent, and the CLI. The specification lives in `docs/`:
+**Status:** phases 1 and 2 of `ROADMAP.md` are done: the base game engine for 1–4 players and
+solo, records and replay, positions and forks, the agents (random, greedy and archetypes,
+heuristic, lookahead), the benchmark, and the CLI. The specification lives in `docs/`:
 
 * `docs/rules/ganz-schoen-clever.md`: the rules and the complete score sheet layout (the source
   of truth for the engine; its *Rule decisions* settle what the rulebook leaves open).
@@ -42,7 +43,7 @@ be listed under `[tool.setuptools.package-data]`.
 
 The console entry point `clever` maps to `clever.cli:main`, a Click group: `clever play` (one game
 between agents, transcript + sheets + scores, `-r` saves the record), `clever replay <record.json>`,
-`clever sheet`.
+`clever sheet`, `clever agents`, `clever bench` (`--solo`, `-p` processes).
 
 ## Architecture (details in docs/architecture.md)
 
@@ -57,14 +58,21 @@ between agents, transcript + sheets + scores, `-r` saves the record), `clever re
   mechanic is a new kind or a new parameter.
 - `clever/engine/`: `Game.steps()` is **the single source of truth for turn order**: a coroutine
   yielding `DecisionPoint(kind, seats)` (`ACTIVE_PICK`, `PASSIVE_PICK` simultaneous, `EXTRA_DIE`,
-  `BONUS`) and receiving `{seat: Action}`; `drive(game, policy)` runs it. Decisions with a single legal
-  action are taken automatically and are not yielded or recorded. Bonuses resolve through a queue
-  with chaining (`_resolve`). `dice.py`: a roll returns dice in landing order (solo tie-break);
-  `RandomDice(seed)` / `ScriptedDice(rolls)`. `record.py`: `GameRecord` stores every roll and
-  decision; `replay()` uses no RNG and checks the totals. `observation.py`: full public state, own
-  sheet first.
-- `clever/agents/`: `Agent.decide(observation) -> Action`, `RandomAgent`, `play_match`, registry
-  `AGENTS`.
+  `BONUS`) and receiving `{seat: Action}`; `drive(game, policy)` runs it, or `Game.start()` /
+  `Game.step(actions)`. Decisions with a single legal action are taken automatically and are not
+  yielded or recorded. Bonuses resolve through a queue with chaining (`_resolve`). A snapshot is taken
+  at every turn start; `Game.position()` (immutable, picklable) and `Position.fork()` / `Game.fork()`
+  rebuild a live game at any decision by replaying the turn so far. `pick_actions` / `placements`
+  are the legality rules, public so agents use the same. `dice.py`: a roll returns dice in landing
+  order (solo tie-break); `RandomDice(seed)` / `ScriptedDice(rolls)` / `ContinuedDice`. `record.py`:
+  `GameRecord` stores every roll and decision; `replay()` uses no RNG and checks the totals.
+  `observation.py`: full public state, own sheet first, the bonus being placed, the turn part; the
+  `Position` only on request (`Agent.needs_position`).
+- `clever/agents/`: `Agent.decide(observation) -> Action`; `registry.py`: `AGENTS` of picklable
+  `AgentSpec`s; `random`, `greedy` and archetypes (`baselines.py`), `heuristic` (`value.py`: the
+  projected final score with tunable `Weights`, and the `Clock`), `lookahead` (expectimax over the
+  next roll on forks); `valued.py` tries moves on a copied `PlayerState`; `bench.py`: `run_bench`
+  (table, seat rotation, Wilson intervals) and `run_solo` (same seeds, paired differences).
 - `clever/render.py`: text sheets and score tables (CLI).
 - Planned: `clever/env/`, `clever/play/` (browser GUI), `clever/ml/` (optional torch).
 
@@ -73,12 +81,17 @@ Import direction is one-way: sheets → areas → engine → agents → env.
 Invariants to keep:
 - Games are bit-identical from a seed (`tests/test_record.py` pins golden digests; update them only
   for deliberate rule or agent changes). Every rule change needs the rules doc and a test.
-- **Caches** (`docs/architecture.md`, *Speed and caches*): a player's score and observation
-  `SheetView` are cached by `PlayerState.version`, which only `PlayerState.enter / add_fox / unlock /
-  spend` bump. Never change `areas`, `foxes`, `earned` or `used` directly (tests may, before anything
-  was scored or observed). Cached views are shared, so they stay read-only (tuples, mapping proxies).
+- **Caches** (`docs/architecture.md`, *Speed and caches*): a player's score, observation `SheetView`
+  and snapshot are cached by `PlayerState.version`, which only `PlayerState.enter / add_fox / unlock /
+  spend / restore` bump. Never change `areas`, `foxes`, `earned` or `used` directly (tests may, before
+  anything was scored or observed). Cached views are shared, so they stay read-only (tuples, mapping
+  proxies).
 - `CompiledSheet` (areas, die routes, interned actions) is cached per sheet **object**
   (`compile_sheet`), because `Sheet` equality ignores area parameters.
+- **Forks** (`tests/test_fork.py`): everything a turn needs to resume must be in the `Snapshot`
+  (`_checkpoint` / `_restore`); new game state that lives across decisions goes there too, or forks
+  drift. Agent changes that alter their games are deliberate: re-tune or re-benchmark, and update the
+  README's solo table.
 - Never mutate a game's state outside the coroutine except in tests.
 
 ## Conventions

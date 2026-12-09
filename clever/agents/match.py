@@ -21,7 +21,7 @@ def play_match(
         agent.reset(None if seed is None else seed * 1000 + seat + 1)
 
     def policy(g: Game, decision: DecisionPoint) -> dict[int, Action]:
-        return {seat: agents[seat].decide(g.observe(seat)) for seat in decision.seats}
+        return {seat: agents[seat].decide(g.observe(seat, agents[seat].needs_position)) for seat in decision.seats}
 
     record = play_and_record(game, policy, sheet_id, names=[a.name for a in agents], seed=seed)
     return game, record
