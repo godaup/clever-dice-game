@@ -11,7 +11,7 @@
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license">
   <img src="https://img.shields.io/badge/code%20style-black-000000" alt="code style: black">
   <img src="https://img.shields.io/badge/types-mypy-2a6db2" alt="type-checked with mypy">
-  <img src="https://img.shields.io/badge/status-engine%20playable-yellowgreen" alt="status: engine playable">
+  <img src="https://img.shields.io/badge/status-playable%20in%20the%20browser-yellowgreen" alt="status: playable in the browser">
 </p>
 
 > **Disclaimer.** This is an independent, non-commercial fan project. It is not affiliated with,
@@ -21,14 +21,29 @@
 
 ## Status
 
-**The engine plays the base game** for 1–4 players and solo, with every rule from the rulebook,
-replayable game records, and copies of any position for search (`Game.fork`). Agents from random to
-a searching `lookahead` and a benchmark are in place; browser play, learning environments and a
-trained network come next: see the [roadmap](ROADMAP.md).
+**The base game is playable in the browser**, solo or at a table of up to four with agents. The
+engine has every rule from the rulebook, replayable game records, and copies of any position for
+search (`Game.fork`). Agents from random to a searching `lookahead` and a benchmark are in place;
+learning environments and a trained network come next: see the [roadmap](ROADMAP.md).
+
+## Play in the browser
+
+```
+clever gui                             # opens http://127.0.0.1:8766/
+```
+
+Play solo and see where your score lands on the rulebook's scale, or take a seat at a table of two
+to four against any of the agents. Choose a die, then one of the highlighted fields; the moves of the
+other players and every bonus chain are replayed step by step. The record of each game can be
+downloaded and checked with `clever replay`. The sheet is drawn from the sheet data; no publisher
+artwork is used.
+
+<p align="center"><img src="docs/images/game.png" alt="A three-player game in the browser: your sheet with the legal fields for a bonus highlighted, the dice and the platter, and the sheets of heuristic and lookahead" width="900"></p>
 
 ## Command line
 
 ```
+clever gui                             # play in the browser
 clever play -n 2 -s 7                  # one game between random agents: transcript, sheets, scores
 clever play -n 1 -q                    # a solo game, only the score table
 clever play -n 3 -s 7 -r game.json     # save the game record
@@ -71,8 +86,8 @@ wins 62.5% (95% interval 56–69%) of 200 against `heuristic`.
   engine, including the complete score sheet layout and the rule decisions.
 * [The successor games](docs/variants.md): *Doppelt so clever*, *Clever hoch drei*, *Clever 4ever*,
   and what they demand of the engine.
-* [Architecture](docs/architecture.md): packages, area kinds, the turn coroutine, positions and
-  forks, the agents and the benchmark, records and the action space.
+* [Architecture](docs/architecture.md): packages, area kinds, the turn coroutine and its events,
+  positions and forks, the agents and the benchmark, records, browser play and the action space.
 
 ## Development
 

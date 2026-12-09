@@ -22,14 +22,14 @@ clever/
   sheets/    static content: sheet definitions as JSON (data/<id>.json), typed loader (spec.py)
   areas/     area kinds: the behaviour behind a colour area (base.py hooks, grid.py, track.py, registry)
   engine/    dice.py, actions.py, player.py (state, scoring), game.py (the coroutine),
-             observation.py, record.py
+             events.py, observation.py, record.py
   agents/    Agent interface and registry (picklable specs), baselines (random, greedy and archetypes),
              the value function (value.py), heuristic, lookahead (search on forks), play_match, bench
   env/       (planned) Gym-/PettingZoo-style environments with action masks, vector envs
-  play/      (planned) local browser play, like wonders' GUI
+  play/      browser play: the human session, a stdlib JSON server, SVG sheets, the page (static/)
   ml/        (planned, optional torch) policy/value network, training
   render.py  plain-text sheets and score tables
-  cli.py     `clever play | replay | sheet | agents | bench`
+  cli.py     `clever play | replay | sheet | agents | bench | gui`
 ```
 
 Import direction is one-way: `sheets` → `areas` → `engine` → `agents` → `env` → `play`/`ml`.
@@ -58,6 +58,9 @@ never type-switches on a concrete kind:
 * `apply(state, field, value) -> list[Bonus]`: fill the field and return the bonuses earned
   (the field's own bonus and every line it completes).
 * `score(state)`, `render(state)`, `field_label(field)`.
+* `layout() -> tuple[Slot, ...]`: how the area is printed, as slots on a grid of field-sized cells
+  (fields with what is printed in them, blanks, bonuses, points, small-print notes), so a sheet is
+  drawn from its data alone (*Browser play*).
 
 Two parameterised kinds cover the first game:
 
@@ -96,6 +99,12 @@ the next one (an illegal action raises `IllegalAction` and leaves the decision o
   seat by seat (their sheets are independent, so the order does not matter).
 * Solo: every round is an active turn, then a passive turn (roll all six; the three lowest go to the
   platter, ties broken by landing order; the other three serve as the dice fields for the fallback).
+
+**Events.** A game created with `log=True` keeps `Game.events` (`engine/events.py`): every round and
+turn start, roll, reroll, entry (area, field, number or X, the die or a bonus), fox, action slot,
+lost bonus, skip and extra die, in the order the rules resolve them, so a bonus chain is a run of
+`enter` events. The text transcript `Game.log` is rendered from them. Without `log`, no event is
+built.
 
 ## Positions and forks
 
@@ -158,8 +167,9 @@ processes.
   All constants are `Weights` fields, tuned by coordinate search on paired solo games.
 * `lookahead`: expectimax over the next roll for active picks. The heuristic's best few actions
   (plus a reroll) are each played in forks of the real position, with sampled rolls that are the
-  same for every candidate (common random numbers); the value is the heuristic's at the next
-  decision. Everything else is the heuristic's.
+  same for every candidate (common random numbers). Each fork plays the rest of the active turn with
+  the heuristic (without rerolls) and is valued at its end, so all candidates are compared at the
+  same moment. Everything else is the heuristic's.
 
 Agents try moves on a copy of their own sheet with the engine's own rules (`pick_actions`,
 `placements`, `PlayerState.enter / copy`), so nothing about legality is duplicated.
@@ -169,6 +179,25 @@ seat rotation (common random numbers), with win rates and 95% Wilson intervals, 
 points per area; solo, every agent plays the same seeds, with the mean score's 95% interval and the
 paired difference to the first agent. Results depend only on `(seed, game index)`, so `-p`
 processes change nothing but the time.
+
+## Browser play
+
+`clever gui` serves one game on 127.0.0.1 (`play/server.py`, the standard library's
+`ThreadingHTTPServer`) to a single vanilla-JS page (`play/static/index.html`), structured as in
+`wonders/play/`:
+
+* `HumanSession` (`play/session.py`) holds a game with events. Agent seats play until the human
+  must decide; in the passive turn the agents decide at the same moment as the human. `state()` is
+  the JSON view for the page: the dice and their places, the legal actions in words, every sheet as
+  SVG with its score, the events since the human's last move, and at the end the ranks (solo: the
+  band on the rulebook's scale). Every decision is kept, so `record()` is a `GameRecord`.
+* `play/svg.py` draws a sheet from the areas' `layout()` slots and the sheet's action tracks; it
+  knows slot kinds, never area kinds. Fields carry `data-area` / `data-field`, so the page highlights
+  the legal targets of the chosen die (or of the bonus being placed) and reveals the entries of the
+  last events one by one.
+* The API: `GET /api/options`, `POST /api/new`, `GET /api/state`, `POST /api/act` (`{"index": i}`)
+  and `GET /api/record`. Moves are only accepted as JSON from a request naming a local host, so
+  another web site cannot play through the server.
 
 ## Action space for learning *(planned, phase 4)*
 
@@ -202,8 +231,8 @@ What keeps it fast (games stay bit-identical; the golden digests pin that):
   spend / restore`, which bump it; nothing else may change a sheet. Cached views are shared between
   observations, so they are read-only (tuples and mapping proxies).
 * **Per turn:** one snapshot (not per part), built as a named tuple.
-* Grid fields are indexed by number; track lookups and counts use list built-ins; no transcript text
-  is built unless the game logs.
+* Grid fields are indexed by number; track lookups and counts use list built-ins; no events are
+  built unless the game logs.
 * **In the value function, per decision:** bonus values are computed once per clock and every area's
   value is cached by its state and budget, so trying a move re-projects only the areas it changes.
 
@@ -227,3 +256,6 @@ Observations are still about half of the engine's time. The phase-4 encoders sho
 * `tests/test_agents.py`: every agent plays whole games reproducibly; the clock, the value function
   (it equals the score at the end), greedy's choice, heuristic over greedy on the same dice,
   lookahead's forks, the benchmark's rotation, pairing and process independence.
+* `tests/test_play.py`: the events rebuild every sheet; layouts print every field once; the SVG
+  marks exactly the filled fields; sessions for 1–4 players play to the end and their records
+  replay; the server's routes and its refusal of foreign requests.

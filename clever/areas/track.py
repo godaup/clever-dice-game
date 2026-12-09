@@ -14,7 +14,7 @@ An X (a mark without a number) fills the next field regardless of its minimum.
 
 from __future__ import annotations
 
-from clever.areas.base import CROSS, EMPTY, Area, State
+from clever.areas.base import BONUS_SLOT, CROSS, EMPTY, FIELD_SLOT, NOTE_SLOT, POINTS_SLOT, Area, Slot, State
 from clever.sheets import AreaSpec, Bonus, SheetError
 
 
@@ -97,3 +97,27 @@ class TrackArea(Area):
             else:
                 cells.append('_')
         return [' '.join(f'{c:>4}' for c in cells)]
+
+    def layout(self) -> tuple[Slot, ...]:
+        """The fields in a row (minimums and multipliers printed in them), bonuses and points below."""
+        slots: list[Slot] = []
+        bonus_row = 1 if any(b is not None for b in self.bonuses) else 0
+        points_row = bonus_row + 1 if self.scoring == 'last' else bonus_row
+        for f in range(self.size):
+            text = ''
+            if self.multipliers[f] != 1:
+                text = f'×{self.multipliers[f]}'
+            elif self.minimums[f] > 1:
+                text = f'≥{self.minimums[f]}'
+            slots.append(Slot(0, f, FIELD_SLOT, f, text))
+            bonus = self.bonuses[f]
+            if bonus is not None:
+                slots.append(Slot(bonus_row, f, BONUS_SLOT, bonus=bonus))
+            if self.scoring == 'last':
+                slots.append(Slot(points_row, f, POINTS_SLOT, text=str(self.points[f])))
+        if self.increasing:
+            rule = 'each number higher than the one before'
+            if self.reset_after is not None:
+                rule += f', anything after a {self.reset_after}'
+            slots.append(Slot(points_row + 1, 0, NOTE_SLOT, text=rule))
+        return tuple(slots)

@@ -5,7 +5,18 @@ Every kind answers the same hooks (:class:`Area`: ``accepts``, ``die_value``, ``
 areas' kinds and the engine never type-switches on a concrete kind. A new mechanic is a new kind.
 """
 
-from clever.areas.base import CROSS, EMPTY, Area, State
+from clever.areas.base import (
+    BLANK_SLOT,
+    BONUS_SLOT,
+    CROSS,
+    EMPTY,
+    FIELD_SLOT,
+    NOTE_SLOT,
+    POINTS_SLOT,
+    Area,
+    Slot,
+    State,
+)
 from clever.areas.grid import GridArea
 from clever.areas.track import TrackArea
 from clever.sheets import AreaSpec, Sheet, SheetError
@@ -30,4 +41,20 @@ def build_areas(sheet: Sheet) -> dict[str, Area]:
     return {spec.id: build_area(spec, sheet.wild) for spec in sheet.areas}
 
 
-__all__ = ['AREA_KINDS', 'CROSS', 'EMPTY', 'Area', 'GridArea', 'State', 'TrackArea', 'build_area', 'build_areas']
+__all__ = [
+    'AREA_KINDS',
+    'BLANK_SLOT',
+    'BONUS_SLOT',
+    'CROSS',
+    'EMPTY',
+    'FIELD_SLOT',
+    'NOTE_SLOT',
+    'POINTS_SLOT',
+    'Area',
+    'GridArea',
+    'Slot',
+    'State',
+    'TrackArea',
+    'build_area',
+    'build_areas',
+]

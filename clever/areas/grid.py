@@ -16,7 +16,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from clever.areas.base import CROSS, EMPTY, Area, State
+from clever.areas.base import (
+    BLANK_SLOT,
+    BONUS_SLOT,
+    CROSS,
+    EMPTY,
+    FIELD_SLOT,
+    NOTE_SLOT,
+    POINTS_SLOT,
+    Area,
+    Slot,
+    State,
+)
 from clever.sheets import AreaSpec, Bonus, SheetError
 
 
@@ -127,3 +138,37 @@ class GridArea(Area):
             bonus = row_bonus.get(fields)
             out.append(''.join(cells) + (f'  -> {bonus}' if bonus is not None else ''))
         return out
+
+    def layout(self) -> tuple[Slot, ...]:
+        """The cells as printed; row bonuses to the right, column bonuses and points below, then the notes."""
+        p = self.spec.params
+        at = {pos: f for f, pos in enumerate(self.positions)}
+        slots: list[Slot] = []
+        for r in range(self.rows):
+            for c in range(self.columns):
+                f = at.get((r, c))
+                slots.append(Slot(r, c, BLANK_SLOT) if f is None else Slot(r, c, FIELD_SLOT, f, str(self.values[f])))
+        for r, bonus in enumerate(p.get('row_bonuses') or ()):
+            if bonus is not None:
+                slots.append(Slot(r, self.columns, BONUS_SLOT, bonus=bonus))
+        row = self.rows
+        column_bonuses = p.get('column_bonuses') or ()
+        if any(b is not None for b in column_bonuses):
+            slots.extend(Slot(row, c, BONUS_SLOT, bonus=b) for c, b in enumerate(column_bonuses) if b is not None)
+            row += 1
+        column_points = p.get('column_points') or ()
+        if any(column_points):
+            slots.extend(Slot(row, c, POINTS_SLOT, text=str(n)) for c, n in enumerate(column_points) if n)
+            row += 1
+        for i, extra in enumerate(p.get('lines', ())):  # further lines (a diagonal): in the corner
+            if extra.get('bonus') is not None:
+                slots.append(Slot(self.rows, self.columns + i, BONUS_SLOT, bonus=extra['bonus']))
+            elif extra.get('points'):
+                slots.append(Slot(self.rows, self.columns + i, POINTS_SLOT, text=str(extra['points'])))
+        if self.sum_of:
+            slots.append(Slot(row, 0, NOTE_SLOT, text='a die counts as ' + ' + '.join(self.sum_of)))
+            row += 1
+        if self.count_points is not None:
+            table = '  '.join(f'{n}:{points}' for n, points in enumerate(self.count_points) if n)
+            slots.append(Slot(row, 0, NOTE_SLOT, text=f'marks:points  {table}'))
+        return tuple(slots)

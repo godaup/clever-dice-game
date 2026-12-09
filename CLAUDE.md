@@ -9,9 +9,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 It is the sibling of the `wonders` project (`../wonders`, a 7 Wonders-style engine) and follows its
 tooling, layering and conventions; when in doubt, look at how `wonders` does it.
 
-**Status:** phases 1 and 2 of `ROADMAP.md` are done: the base game engine for 1–4 players and
+**Status:** phases 1–3 of `ROADMAP.md` are done: the base game engine for 1–4 players and
 solo, records and replay, positions and forks, the agents (random, greedy and archetypes,
-heuristic, lookahead), the benchmark, and the CLI. The specification lives in `docs/`:
+heuristic, lookahead), the benchmark, the CLI, and play in the browser (`clever gui`). The
+specification lives in `docs/`:
 
 * `docs/rules/ganz-schoen-clever.md`: the rules and the complete score sheet layout (the source
   of truth for the engine; its *Rule decisions* settle what the rulebook leaves open).
@@ -38,12 +39,13 @@ The `makefile` is the task runner (activate the venv first):
 - `make coverage`: pytest with branch coverage
 
 `tox` mirrors CI (py311–py314 plus format-check, lint, build). CI installs the package (not
-editable), so an untracked file fails there: check `git status` for new files. JSON sheet data must
-be listed under `[tool.setuptools.package-data]`.
+editable), so an untracked file fails there: check `git status` for new files. JSON sheet data and
+the page's static files must be listed under `[tool.setuptools.package-data]`.
 
 The console entry point `clever` maps to `clever.cli:main`, a Click group: `clever play` (one game
 between agents, transcript + sheets + scores, `-r` saves the record), `clever replay <record.json>`,
-`clever sheet`, `clever agents`, `clever bench` (`--solo`, `-p` processes).
+`clever sheet`, `clever agents`, `clever bench` (`--solo`, `-p` processes), `clever gui` (the browser
+page on 127.0.0.1:8766).
 
 ## Architecture (details in docs/architecture.md)
 
@@ -52,10 +54,11 @@ between agents, transcript + sheets + scores, `-r` saves the record), `clever re
   strings in the JSON (`"fox"`, `"reroll"`, `"X:blue"`, `"4:orange"`, `"X:yellow|blue|green"`, a list =
   choice). **Content is data:** a new sheet is a JSON file.
 - `clever/areas/`: area kinds with uniform hooks (`accepts`, `die_value`, `entries(state, value)`,
-  `apply(state, field, value) -> bonuses`, `score`, `render`, `field_label`), registered in
-  `AREA_KINDS` (`grid`, `track`). Areas hold no player state; a player's area state is a `list[int]`
-  (`EMPTY` 0, `CROSS` -1, else the number). **The engine never type-switches on a kind**: a new
-  mechanic is a new kind or a new parameter.
+  `apply(state, field, value) -> bonuses`, `score`, `render`, `field_label`, and `layout`: how it is
+  printed, as `Slot`s on a cell grid, for the SVG), registered in `AREA_KINDS` (`grid`, `track`).
+  Areas hold no player state; a player's area state is a `list[int]` (`EMPTY` 0, `CROSS` -1, else the
+  number). **The engine and the renderer never type-switch on a kind**: a new mechanic is a new kind
+  or a new parameter.
 - `clever/engine/`: `Game.steps()` is **the single source of truth for turn order**: a coroutine
   yielding `DecisionPoint(kind, seats)` (`ACTIVE_PICK`, `PASSIVE_PICK` simultaneous, `EXTRA_DIE`,
   `BONUS`) and receiving `{seat: Action}`; `drive(game, policy)` runs it, or `Game.start()` /
@@ -67,16 +70,21 @@ between agents, transcript + sheets + scores, `-r` saves the record), `clever re
   order (solo tie-break); `RandomDice(seed)` / `ScriptedDice(rolls)` / `ContinuedDice`. `record.py`:
   `GameRecord` stores every roll and decision; `replay()` uses no RNG and checks the totals.
   `observation.py`: full public state, own sheet first, the bonus being placed, the turn part; the
-  `Position` only on request (`Agent.needs_position`).
+  `Position` only on request (`Agent.needs_position`). `events.py`: with `log=True` a game keeps
+  structured `Event`s (rolls, entries, foxes, ...) in resolution order; `Game.log` is their text.
 - `clever/agents/`: `Agent.decide(observation) -> Action`; `registry.py`: `AGENTS` of picklable
   `AgentSpec`s; `random`, `greedy` and archetypes (`baselines.py`), `heuristic` (`value.py`: the
   projected final score with tunable `Weights`, and the `Clock`), `lookahead` (expectimax over the
   next roll on forks); `valued.py` tries moves on a copied `PlayerState`; `bench.py`: `run_bench`
   (table, seat rotation, Wilson intervals) and `run_solo` (same seeds, paired differences).
+- `clever/play/`: `session.py` (`HumanSession`: agents play until the human decides; `state()` is the
+  page's JSON view, events since the human's last move included; `record()`), `svg.py` (sheets drawn
+  from the areas' layouts, fields tagged `data-area` / `data-field`), `server.py` (stdlib, one game,
+  moves only from local JSON requests), `static/index.html` (vanilla JS, no build step).
 - `clever/render.py`: text sheets and score tables (CLI).
-- Planned: `clever/env/`, `clever/play/` (browser GUI), `clever/ml/` (optional torch).
+- Planned: `clever/env/`, `clever/ml/` (optional torch).
 
-Import direction is one-way: sheets → areas → engine → agents → env.
+Import direction is one-way: sheets → areas → engine → agents → env; `play` and `ml` sit on top.
 
 Invariants to keep:
 - Games are bit-identical from a seed (`tests/test_record.py` pins golden digests; update them only

@@ -120,6 +120,16 @@ def bench(lineup: str, games: int, seed: int, solo: bool, processes: int, sheet_
 
 
 @main.command()
+@click.option('--port', default=8766, show_default=True, type=click.IntRange(0, 65535), help='0 picks a free port.')
+@click.option('--no-browser', is_flag=True, help='Do not open a browser.')
+def gui(port: int, no_browser: bool) -> None:
+    """Play in the browser: solo against the rulebook's scale, or at a table of 2-4 with agents."""
+    from clever.play.server import serve
+
+    serve(port=port, open_browser=not no_browser)
+
+
+@main.command()
 @click.option('--sheet', 'sheet_id', default='ganz_schoen_clever', show_default=True, help='The variant.')
 def sheet(sheet_id: str) -> None:
     """Show an empty score sheet and the bundled variants."""

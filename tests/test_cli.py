@@ -78,3 +78,9 @@ def test_play_search_agents() -> None:
     result = CliRunner().invoke(main, ['play', '-a', 'heuristic,lookahead', '-s', '1', '-q'])
     assert result.exit_code == 0, result.output
     assert 'heuristic' in result.output and 'lookahead' in result.output
+
+
+def test_gui_help() -> None:
+    result = CliRunner().invoke(main, ['gui', '--help'])
+    assert result.exit_code == 0, result.output
+    assert '--port' in result.output and '--no-browser' in result.output

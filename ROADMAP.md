@@ -133,14 +133,20 @@ against `heuristic`. 142 tests.
 Earlier than in `wonders`: playing by hand is the best check of the rules, and the challenge ("how
 clever are you?") is the headline.
 
+**Status: done.** Design in [`docs/architecture.md`](docs/architecture.md) (*Browser play*).
+
 * `HumanSession` over the engine (agents play until the human must decide); a stdlib JSON server on
-  127.0.0.1 and a vanilla-JS page (`clever gui`), structured as in `wonders/play/`.
+  127.0.0.1 and a vanilla-JS page (`clever gui`), structured as in `wonders/play/`. *Done*; in the
+  passive turn the agents decide at the same moment as the human.
 * **The sheet rendered as SVG from the sheet data** (no publisher artwork): legal targets highlighted
   for the selected die, bonus chains animated step by step, the dice tray, the platter and the
-  other players' sheets.
-* Solo mode with the rulebook's rating; a table of 2–4 with agents; game record download.
+  other players' sheets. *Done:* areas describe their print (`Area.layout()`), so the renderer
+  knows no area kind; the engine keeps structured events, which the page replays (entries revealed
+  one by one, a click skips).
+* Solo mode with the rulebook's rating; a table of 2–4 with agents; game record download. *Done*;
+  the rating bands are the rulebook's, their words our own.
 
-**Effort:** ~4–5 days.
+**Result:** played by hand in Chrome (solo and 2–3 players, every decision kind); 177 tests.
 
 ## 4. Training environments
 

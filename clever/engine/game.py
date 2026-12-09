@@ -22,11 +22,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Generator, Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from clever.areas import Area, State, build_areas
+from clever.engine import events as ev
 from clever.engine.actions import REROLL, SKIP, STOP, Action, ActionKind, DecisionKind, DecisionPoint
 from clever.engine.dice import ContinuedDice, DiceSource, RandomDice, Roll
+from clever.engine.events import Event, describe
 from clever.engine.player import PlayerSnapshot, PlayerState, ScoreBreakdown, ranks
 from clever.sheets import ACTION, CHOICE, FOX, MARK, Bonus, Sheet
 
@@ -180,7 +182,7 @@ class Game:
         players: the number of players (1 = the solo game).
         seed: seed for the dice when ``dice`` is not given.
         dice: where the rolls come from (a :class:`~clever.engine.dice.ScriptedDice` to replay).
-        log: keep a human-readable transcript in :attr:`log`.
+        log: keep the game's :attr:`events` (and so the text transcript :attr:`log`).
     """
 
     def __init__(
@@ -214,7 +216,7 @@ class Game:
         self.legal: dict[int, list[Action]] = {}
         self.bonus: Bonus | None = None  # the bonus being placed, in a BONUS decision
         self.finished = False
-        self.log: list[str] | None = [] if log else None
+        self.events: list[Event] | None = [] if log else None  # see clever.engine.events
 
         self._steps: Steps | None = None  # the coroutine, when the game holds it (start / step)
         self._snapshot: Snapshot | None = None  # taken at the start of the current turn
@@ -242,6 +244,13 @@ class Game:
 
     def scores(self) -> list[ScoreBreakdown]:
         return [player.score(self.areas) for player in self.players]
+
+    @property
+    def log(self) -> list[str] | None:
+        """The text transcript of the :attr:`events` (``None`` unless the game was created with ``log``)."""
+        if self.events is None:
+            return None
+        return [describe(event, self.areas) for event in self.events]
 
     # ------------------------------------------------------------------ stepping and forking
 
@@ -352,7 +361,7 @@ class Game:
                 for part, seat in turns[index]:
                     self.part = part
                     if part == GIFTS:
-                        self._say(f'Round {round_number}')
+                        self._event(ev.ROUND, None, round=round_number)
                         yield from self._gifts(round_number)
                     elif part == ACTIVE:
                         yield from self._active_turn(seat)
@@ -362,8 +371,7 @@ class Game:
                         yield from self._solo_passive_turn()
         self.finished = True
         self.active = None
-        if self.log is not None:
-            self._say('Game over: ' + ', '.join(f'P{seat} {s.total}' for seat, s in enumerate(self.scores())))
+        self._event(ev.END, None, totals=[s.total for s in self.scores()])
 
     def _ask(
         self, kind: DecisionKind, legal: dict[int, list[Action]]
@@ -394,8 +402,8 @@ class Game:
         self.rolls.append(result)
         for die, value in result:
             self.values[die] = value
-        if self.log is not None:
-            self._say('  rolls ' + ' '.join(f'{die} {value}' for die, value in result))
+        if self.events is not None:
+            self._event(ev.ROLL, self.active, dice=[[die, value] for die, value in result])
         return [die for die, _ in result]
 
     def _reset_dice(self) -> None:
@@ -418,10 +426,9 @@ class Game:
     def _enter(self, seat: int, area_id: str, field: int, value: int | None, die: str | None = None) -> list[Bonus]:
         area = self.areas[area_id]
         bonuses = self.players[seat].enter(area, field, value)
-        if self.log is not None:
-            what = 'X' if value is None else str(value)
-            source = f'{die} {self.values[die]}' if die is not None else 'bonus'
-            self._say(f'  P{seat}: {source} -> {what} in {area_id} {area.field_label(field)}')
+        if self.events is not None:
+            face = None if die is None else self.values[die]
+            self._event(ev.ENTER, seat, area=area_id, field=field, value=value, die=die, face=face)
         return bonuses
 
     def _use(self, seat: int, action: Action) -> Steps:
@@ -439,17 +446,17 @@ class Game:
             bonus = queue.pop(0)
             if bonus.kind == FOX:
                 player.add_fox()
-                if self.log is not None:
-                    self._say(f'  P{seat}: fox ({player.foxes})')
+                if self.events is not None:
+                    self._event(ev.FOX, seat, foxes=player.foxes)
             elif bonus.kind == ACTION:
                 assert bonus.action is not None
                 unlocked = player.unlock(bonus.action)
-                if self.log is not None:
-                    self._say(f'  P{seat}: {bonus.action} action' + ('' if unlocked else ' (track full, lost)'))
+                if self.events is not None:
+                    self._event(ev.UNLOCK, seat, action=bonus.action, unlocked=unlocked)
             else:
                 options = self._placements(seat, bonus)
                 if not options:
-                    self._say(f'  P{seat}: bonus {bonus.code} cannot be used and is lost')
+                    self._event(ev.LOST, seat, bonus=bonus.code, gift=False)
                     continue
                 by_action = {self._place_actions[area_id][f]: (area_id, f, value) for area_id, f, value in options}
                 self.bonus = bonus
@@ -473,7 +480,7 @@ class Game:
                     placements[seat] = options
                     legal[seat] = list(options)
                 else:
-                    self._say(f'  P{seat}: gift {gift.code} cannot be used and is lost')
+                    self._event(ev.LOST, seat, bonus=gift.code, gift=True)
             self.bonus = gift
             chosen = yield from self._ask(DecisionKind.BONUS, legal)
             self.bonus = None
@@ -487,7 +494,7 @@ class Game:
         self._reset_dice()
         self.active = seat
         player = self.players[seat]
-        self._say(f' P{seat} is active')
+        self._event(ev.TURN, seat, part=ACTIVE)
         for roll_number in range(1, ROLLS_PER_TURN + 1):
             pool = self.dice_at(POOL)
             if not pool:
@@ -505,10 +512,10 @@ class Game:
                 if action.kind is not ActionKind.REROLL:
                     break
                 player.spend(REROLL_ACTION)
-                self._say(f'  P{seat}: reroll')
+                self._event(ev.REROLL, seat)
                 self._roll(pool)
             if action.kind is ActionKind.SKIP:
-                self._say(f'  P{seat}: no die for this roll')
+                self._event(ev.SKIP, seat, active=True)
                 continue
             assert action.die is not None
             chosen = action.die
@@ -529,7 +536,7 @@ class Game:
         """Solo: roll all dice, the three lowest (ties: landing order) go to the platter."""
         self._reset_dice()
         self.active = None
-        self._say(' P0 is passive')
+        self._event(ev.TURN, 0, part=SOLO_PASSIVE)
         landing = self._roll(self.sheet.dice)
         order = sorted(landing, key=lambda die: (self.values[die], landing.index(die)))
         for die in order[:SOLO_PLATTER]:
@@ -556,7 +563,7 @@ class Game:
         for seat in seats:
             action = chosen[seat]
             if action.kind is ActionKind.SKIP:
-                self._say(f'  P{seat}: no die')
+                self._event(ev.SKIP, seat, active=False)
                 bonuses[seat] = []
                 continue
             assert action.die is not None and action.area is not None and action.field is not None
@@ -581,13 +588,13 @@ class Game:
             assert action.die is not None
             player.spend(EXTRA_DIE_ACTION)
             used.add(action.die)
-            self._say(f'  P{seat}: extra die')
+            self._event(ev.EXTRA_DIE, seat)
             yield from self._use(seat, action)
         used.clear()
 
-    def _say(self, line: str) -> None:
-        if self.log is not None:
-            self.log.append(line)
+    def _event(self, kind: str, seat: int | None, **data: Any) -> None:
+        if self.events is not None:
+            self.events.append(Event(kind, seat, data))
 
 
 Policy = Callable[[Game, DecisionPoint], dict[int, Action]]

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+* **Play in the browser** (phase 3): `clever gui`, a stdlib server on 127.0.0.1 and a vanilla-JS
+  page. Play solo (rated on the rulebook's scale) or at a table of 2–4 with any of the agents;
+  choose a die, then one of the highlighted fields; the other players' moves and every bonus chain
+  are replayed step by step; download the record of the game. `HumanSession` steps the agents until
+  the human decides (at once with them in the passive turn). The sheets are SVG drawn from the
+  sheet data through a new area hook, `Area.layout()`, so a new sheet draws without new code.
+* **Events:** a game created with `log=True` keeps structured events (rolls, entries, foxes,
+  actions, lost bonuses, skips, rerolls, extra dice), in the order the rules resolve them; the text
+  transcript `Game.log` is rendered from them (unchanged). No cost when off.
 * **Agents and benchmark** (phase 2): `heuristic`, a value function projecting the final score (the
   picks to come spread over the areas, line and field potentials, fox value from the weakest area,
   the dice economy of the active turn, sampled rerolls), with weights from a coordinate search;

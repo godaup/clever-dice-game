@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>clever</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --ink: #2b2b2b; --muted: #6f7680; --line: #d9dce1; --paper: #ffffff; --bg: #f3f1ec;
+    --accent: #c2362f; --hl: #fff2a6; --hl-strong: #ffd84d; --ok: #2f7d46;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  header { display: flex; align-items: center; gap: 14px; padding: 8px 16px; background: var(--paper); border-bottom: 1px solid var(--line); }
+  header img { width: 28px; height: 28px; }
+  header h1 { font-size: 20px; margin: 0; letter-spacing: 0.5px; }
+  #status { flex: 1; color: var(--muted); font-size: 15px; }
+  #status b { color: var(--ink); }
+  button { font: inherit; font-size: 14px; padding: 6px 12px; border: 1px solid #b9bec6; border-radius: 6px; background: var(--paper); cursor: pointer; }
+  button:hover:not(:disabled) { background: #f0f2f5; }
+  button.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  button.primary:hover:not(:disabled) { background: #444; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  main { display: grid; grid-template-columns: 290px minmax(380px, 520px) 1fr; gap: 16px; padding: 16px; align-items: start; }
+  .panel { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); margin: 0 0 8px; }
+  #prompt { font-size: 15px; line-height: 1.4; min-height: 42px; }
+  #hint { font-size: 13px; color: var(--muted); min-height: 18px; margin-top: 4px; }
+  .tray { display: flex; flex-wrap: wrap; gap: 8px; min-height: 48px; align-items: center; padding: 6px 0; }
+  .tray-label { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .tray .empty { font-size: 12px; color: #aab0b8; }
+  .die { width: 44px; height: 44px; border-radius: 9px; position: relative; flex: none; }
+  .die svg { width: 44px; height: 44px; display: block; }
+  .die.usable { cursor: pointer; box-shadow: 0 0 0 3px var(--hl-strong); }
+  .die.usable:hover { transform: translateY(-2px); }
+  .die.selected { box-shadow: 0 0 0 4px var(--accent); }
+  .die.used { opacity: 0.35; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .sheet-card { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 14px; }
+  .sheet-card.active { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+  .sheet-card h3 { margin: 0 0 6px; font-size: 15px; display: flex; gap: 8px; align-items: baseline; }
+  .sheet-card h3 .agent { color: var(--muted); font-weight: 400; font-size: 13px; }
+  .sheet-card h3 .total { margin-left: auto; font-size: 16px; }
+  .sheet-card h3 .badge { font-size: 11px; background: var(--ink); color: var(--paper); border-radius: 9px; padding: 1px 7px; }
+  .sheet-card svg.sheet { width: 100%; height: auto; display: block; }
+  #others { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 0 14px; }
+  #others .sheet-card { max-width: 500px; }
+  svg.sheet .field.legal { cursor: pointer; }
+  svg.sheet .field.legal rect { fill: var(--hl); stroke: var(--accent); stroke-width: 3; }
+  svg.sheet .field.legal:hover rect { fill: var(--hl-strong); }
+  svg.sheet .field.pending .mark { opacity: 0; }
+  svg.sheet .field.flash rect { animation: flash 1.2s ease-out; }
+  @keyframes flash { 0% { fill: var(--hl-strong); stroke-width: 4; } 100% { fill: var(--paper); } }
+  #log { max-height: 260px; overflow-y: auto; font-size: 13px; line-height: 1.5; }
+  #log div { padding: 0 2px; }
+  #log .round { font-weight: 700; margin-top: 6px; }
+  #log .turn { color: var(--muted); margin-top: 4px; }
+  #log .new { background: #fff7cc; }
+  .muted { color: var(--muted); }
+  #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--accent); color: #fff; padding: 8px 16px; border-radius: 8px; display: none; z-index: 30; }
+  .overlay { position: fixed; inset: 0; background: rgba(30, 30, 30, 0.45); display: none; align-items: center; justify-content: center; z-index: 20; }
+  .overlay.open { display: flex; }
+  .dialog { background: var(--paper); border-radius: 12px; padding: 20px 24px; min-width: 360px; max-width: 92vw; max-height: 92vh; overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,0.25); }
+  .dialog h2 { margin: 0 0 12px; font-size: 20px; }
+  .dialog label { display: block; margin: 8px 0 4px; font-size: 14px; }
+  .dialog select, .dialog input { font: inherit; font-size: 14px; padding: 5px 8px; border: 1px solid #b9bec6; border-radius: 6px; }
+  .seat-row { display: flex; gap: 10px; align-items: center; margin: 6px 0; }
+  .seat-row span { width: 60px; font-size: 14px; color: var(--muted); }
+  .seat-row select { flex: 1; }
+  .agent-note { font-size: 12px; color: var(--muted); margin-left: 70px; }
+  .dialog .buttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+  table.scores { border-collapse: collapse; font-size: 14px; margin: 8px 0; }
+  table.scores th, table.scores td { padding: 4px 10px; text-align: right; border-bottom: 1px solid var(--line); }
+  table.scores th:first-child, table.scores td:first-child { text-align: left; }
+  table.scores tr.win td { font-weight: 700; }
+  .scale div { font-size: 14px; padding: 2px 8px; border-radius: 5px; }
+  .scale div.here { background: var(--hl-strong); font-weight: 700; }
+  .busy #prompt::after { content: "  …"; }
+  @media (max-width: 1100px) { main { grid-template-columns: 290px 1fr; } #right { grid-column: 1 / -1; } }
+  @media (max-width: 720px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <img src="/favicon.svg" alt="">
+  <h1>clever</h1>
+  <div id="status">Start a game.</div>
+  <label class="muted" style="font-size:13px"><input type="checkbox" id="animate" checked> animate</label>
+  <button id="record-btn" title="Download the game record (clever replay checks it)">Record ↓</button>
+  <button id="new-btn" class="primary">New game</button>
+</header>
+<main>
+  <div id="left">
+    <div class="panel">
+      <h2>Your move</h2>
+      <div id="prompt">…</div>
+      <div id="hint"></div>
+      <div class="tray-label" id="pool-label">Rolled</div>
+      <div class="tray" id="pool"></div>
+      <div class="tray-label" id="fields-label">Dice fields</div>
+      <div class="tray" id="fields"></div>
+      <div class="tray-label">Silver platter</div>
+      <div class="tray" id="platter"></div>
+      <div class="controls" id="controls"></div>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <h2>What happened</h2>
+      <div id="log"></div>
+    </div>
+  </div>
+  <div id="center"></div>
+  <div id="right"><div id="others"></div></div>
+</main>
+
+<div class="overlay" id="menu">
+  <div class="dialog">
+    <h2>New game</h2>
+    <label>Players <select id="players"></select></label>
+    <div id="seats"></div>
+    <label>Seed <input id="seed" type="number" placeholder="random" style="width:140px"></label>
+    <div class="muted" style="font-size:12px;margin-top:4px">The same seed and seats give the same dice.</div>
+    <div class="buttons">
+      <button id="menu-cancel">Cancel</button>
+      <button id="menu-start" class="primary">Start</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="result">
+  <div class="dialog">
+    <h2 id="result-title">Game over</h2>
+    <div id="result-body"></div>
+    <div class="buttons">
+      <button id="result-record">Record ↓</button>
+      <button id="result-close">Look at the sheets</button>
+      <button id="result-new" class="primary">New game</button>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const PIPS = {1: [[2, 2]], 2: [[1, 1], [3, 3]], 3: [[1, 1], [2, 2], [3, 3]], 4: [[1, 1], [3, 1], [1, 3], [3, 3]],
+  5: [[1, 1], [3, 1], [2, 2], [1, 3], [3, 3]], 6: [[1, 1], [3, 1], [1, 2], [3, 2], [1, 3], [3, 3]]};
+const DELAY = {enter: 520, roll: 380, round: 450, turn: 380};
+
+let options = null;
+let state = null;
+let selected = null;      // the die chosen for a pick
+let busy = false;
+let animating = null;     // {skip: fn} while events replay
+
+function esc(text) {
+  return String(text).replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+}
+
+function toast(message) {
+  const el = $('toast');
+  el.textContent = message;
+  el.style.display = 'block';
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { el.style.display = 'none'; }, 4000);
+}
+
+async function api(path, body) {
+  const init = body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
+  const response = await fetch(path, init);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || response.statusText);
+  return data;
+}
+
+// ---------------------------------------------------------------- names and words
+
+function nameOf(seat) { return seat === null || seat === undefined ? 'The table' : state.players[seat].name; }
+function isYou(seat) { return seat === state.human; }
+function cap(text) { return text.charAt(0).toUpperCase() + text.slice(1); }
+
+function eventLine(e) {
+  if (e.kind === 'round') return {cls: 'round', text: `Round ${e.round}`};
+  if (e.kind === 'turn') {
+    const who = nameOf(e.seat);
+    const verb = isYou(e.seat) ? 'are' : 'is';
+    return {cls: 'turn', text: e.part === 'active' ? `${who} ${verb} active` : `${who} ${verb} passive`};
+  }
+  if (e.kind === 'roll') return {cls: '', text: 'Roll: ' + e.dice.map(([die, value]) => `${die} ${value}`).join(', ')};
+  if (e.kind === 'end') return {cls: 'round', text: 'Game over: ' + e.totals.map((t, seat) => `${nameOf(seat)} ${t}`).join(', ')};
+  const text = e.text.replace(/^P(\d+)/, (_, seat) => nameOf(Number(seat))).replace(' -> ', ' → ');
+  return {cls: '', text};
+}
+
+// ---------------------------------------------------------------- dice
+
+function dieSvg(value, color) {
+  const [main, , ink] = color;
+  const pips = (PIPS[value] || []).map(([x, y]) => `<circle cx="${x * 11}" cy="${y * 11}" r="4.2" fill="${ink}"/>`).join('');
+  return `<svg viewBox="0 0 44 44"><rect x="1" y="1" width="42" height="42" rx="9" fill="${main}" stroke="#2b2b2b" stroke-width="1.5"/>${pips}</svg>`;
+}
+
+function picksByDie() {
+  const byDie = {};
+  for (const a of state.actions) if (a.kind === 'pick') (byDie[a.die] = byDie[a.die] || []).push(a);
+  return byDie;
+}
+
+function renderDice() {
+  const byDie = picksByDie();
+  const usable = Object.keys(byDie);
+  if (usable.length === 1) selected = usable[0];
+  if (selected && !byDie[selected]) selected = null;
+  const trays = {pool: [], field: [], platter: []};
+  const dice = Object.fromEntries(state.dice.map((d) => [d.die, d]));
+  for (const d of state.dice) if (d.location === 'pool' || d.location === 'platter') trays[d.location].push(d);
+  for (const die of state.dice_fields) trays.field.push(dice[die]);
+  const noDice = state.part === 'gifts' || state.roll === 0 && state.part === 'active';
+  for (const [where, id] of [['pool', 'pool'], ['field', 'fields'], ['platter', 'platter']]) {
+    const el = $(id);
+    el.innerHTML = '';
+    if (noDice || !trays[where].length) {
+      el.innerHTML = '<span class="empty">—</span>';
+      continue;
+    }
+    for (const d of trays[where]) {
+      const div = document.createElement('div');
+      div.className = 'die';
+      if (byDie[d.die]) div.classList.add('usable');
+      if (d.die === selected) div.classList.add('selected');
+      if (state.extra_used.includes(d.die)) div.classList.add('used');
+      div.title = `${d.die} ${d.value}` + (byDie[d.die] ? ' (click to use it)' : '');
+      div.innerHTML = dieSvg(d.value, d.color);
+      if (byDie[d.die]) div.addEventListener('click', () => { selected = d.die; renderDice(); highlight(); });
+      el.appendChild(div);
+    }
+  }
+  const active = state.done ? null : state.active;
+  $('pool-label').textContent = active === null || state.part === 'solo_passive' ? 'Rolled' : `${nameOf(active)} rolled`;
+  let fields = 'Dice fields';
+  if (state.part === 'solo_passive') fields = 'The three higher dice';
+  else if (active !== null) fields = isYou(active) ? 'Your dice fields' : `${nameOf(active)}'s dice fields`;
+  $('fields-label').textContent = fields;
+}
+
+// ---------------------------------------------------------------- sheets
+
+function sheetCard(sheet) {
+  const active = state.active === sheet.seat && state.part !== 'gifts' && !state.done;
+  const agent = sheet.agent === 'human' ? '' : `<span class="agent">${esc(sheet.agent)}</span>`;
+  const badge = active ? '<span class="badge">active</span>' : '';
+  return `<div class="sheet-card${active ? ' active' : ''}" data-seat="${sheet.seat}">
+    <h3>${esc(sheet.name)} ${agent} ${badge}<span class="total">${sheet.total}</span></h3>${sheet.svg}</div>`;
+}
+
+function renderSheets() {
+  const mine = state.sheets[state.human];
+  $('center').innerHTML = sheetCard(mine);
+  $('others').innerHTML = state.sheets.filter((s) => s.seat !== state.human).map(sheetCard).join('');
+}
+
+function fieldEl(seat, area, field) {
+  return document.querySelector(`.sheet-card[data-seat="${seat}"] .field[data-area="${area}"][data-field="${field}"]`);
+}
+
+function targets() {
+  // the actions a click on one of your fields can take now
+  if (state.decision === 'bonus') return state.actions.filter((a) => a.kind === 'place');
+  if (!selected) return [];
+  return state.actions.filter((a) => a.kind === 'pick' && a.die === selected);
+}
+
+function highlight() {
+  document.querySelectorAll('.field.legal').forEach((el) => el.classList.remove('legal'));
+  if (busy || animating) return;
+  for (const a of targets()) {
+    const el = fieldEl(state.human, a.area, a.field);
+    if (el) el.classList.add('legal');
+  }
+}
+
+// ---------------------------------------------------------------- prompt and controls
+
+function promptText() {
+  if (state.done) return 'The game is over.';
+  const d = state.decision;
+  const solo = state.players.length === 1;
+  if (d === 'bonus') {
+    const gift = state.part === 'gifts';
+    return `<b>${gift ? 'Round gift' : 'Bonus'}:</b> place ${esc(state.bonus.text)}. Click a highlighted field.`;
+  }
+  if (d === 'active_pick') return `<b>Roll ${state.roll} of 3.</b> Choose a die, then a field. Lower dice go to the platter.`;
+  if (d === 'passive_pick') {
+    const fromPlatter = state.actions.some((a) => a.kind === 'pick' && state.dice.find((x) => x.die === a.die).location === 'platter');
+    if (!fromPlatter && state.actions.some((a) => a.kind === 'pick')) {
+      return '<b>No platter die fits</b>, so pick one of the dice on the dice fields.';
+    }
+    return solo ? '<b>Passive turn:</b> use one of the three lowest dice.' : `<b>Passive turn:</b> use one die from ${esc(nameOf(state.active))}'s platter.`;
+  }
+  if (d === 'extra_die') return '<b>Extra die:</b> use any die once more (each die once), or stop.';
+  return 'Waiting…';
+}
+
+function renderControls() {
+  const el = $('controls');
+  el.innerHTML = '';
+  if (state.done) return;
+  for (const a of state.actions) {
+    if (a.kind === 'pick' || a.kind === 'place') continue;
+    const button = document.createElement('button');
+    button.textContent = a.kind === 'reroll' ? 'Reroll' : (a.kind === 'skip' ? 'Use no die' : 'Stop');
+    button.title = a.text;
+    button.disabled = busy || !!animating;
+    button.addEventListener('click', () => act(a.index));
+    el.appendChild(button);
+  }
+  const reroll = state.actions.find((a) => a.kind === 'reroll');
+  if (reroll) {
+    const left = state.sheets[state.human].actions.reroll;
+    el.insertAdjacentHTML('beforeend', `<span class="muted" style="font-size:12px;align-self:center">${left} reroll${left === 1 ? '' : 's'} left</span>`);
+  }
+}
+
+function renderStatus() {
+  if (!state) return;
+  if (state.done) {
+    $('status').innerHTML = '<b>Game over.</b> ' + state.sheets.map((s) => `${esc(s.name)} ${s.total}`).join(' · ');
+    return;
+  }
+  let turn;
+  if (state.part === 'gifts') turn = 'round gifts';
+  else if (state.part === 'solo_passive') turn = 'your passive turn';
+  else if (isYou(state.active)) turn = 'your active turn';
+  else turn = `${esc(nameOf(state.active))}'s turn, you are passive`;
+  $('status').innerHTML = `<b>Round ${state.round} of ${state.rounds}</b> · ${turn}`;
+}
+
+function render() {
+  renderStatus();
+  renderDice();
+  renderSheets();
+  $('prompt').innerHTML = promptText();
+  $('hint').textContent = '';
+  renderControls();
+  highlight();
+  document.body.classList.toggle('busy', busy);
+}
+
+// ---------------------------------------------------------------- the log and its replay
+
+function logLine(e, fresh) {
+  const line = eventLine(e);
+  const div = document.createElement('div');
+  div.className = line.cls + (fresh ? ' new' : '');
+  div.textContent = line.text;
+  const log = $('log');
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+
+function replay(events) {
+  // reveal the entries one by one (the sheets already show the end of the chain)
+  document.querySelectorAll('#log .new').forEach((el) => el.classList.remove('new'));
+  if (!$('animate').checked || !events.length) {
+    events.forEach((e) => logLine(e, true));
+    return Promise.resolve();
+  }
+  for (const e of events) {
+    if (e.kind === 'enter') {
+      const el = fieldEl(e.seat, e.area, e.field);
+      if (el) el.classList.add('pending');
+    }
+  }
+  return new Promise((resolve) => {
+    let i = 0;
+    let timer = null;
+    const finish = () => {
+      clearTimeout(timer);
+      for (; i < events.length; i++) show(events[i]);
+      animating = null;
+      resolve();
+    };
+    const show = (e) => {
+      logLine(e, true);
+      if (e.kind === 'enter') {
+        const el = fieldEl(e.seat, e.area, e.field);
+        if (el) {
+          el.classList.remove('pending');
+          el.classList.remove('flash');
+          void el.getBoundingClientRect();
+          el.classList.add('flash');
+        }
+      }
+    };
+    const next = () => {
+      if (i >= events.length) { finish(); return; }
+      const e = events[i++];
+      show(e);
+      timer = setTimeout(next, DELAY[e.kind] || 260);
+    };
+    animating = {skip: finish};
+    next();
+  });
+}
+
+async function update(newState, events) {
+  state = newState;
+  selected = null;
+  const replaying = events && events.length;
+  if (replaying && $('animate').checked) animating = {skip() {}};  // no targets until the replay ends
+  render();
+  if (replaying) {
+    $('hint').textContent = $('animate').checked ? 'Click anywhere to skip the replay.' : '';
+    await replay(events);
+    $('hint').textContent = '';
+    render();
+  }
+  if (state.done) showResult();
+}
+
+async function act(index) {
+  if (busy || animating) return;
+  busy = true;
+  document.body.classList.add('busy');
+  highlight();
+  try {
+    const data = await api('/api/act', {index});
+    busy = false;
+    await update(data.state, data.state.events);
+  } catch (err) {
+    busy = false;
+    toast(err.message);
+    render();
+  }
+}
+
+// ---------------------------------------------------------------- clicks
+
+$('center').addEventListener('click', (event) => {
+  if (animating) return;
+  const el = event.target.closest('.field');
+  if (!el || !el.classList.contains('legal')) return;
+  const area = el.dataset.area;
+  const field = Number(el.dataset.field);
+  const action = targets().find((a) => a.area === area && a.field === field);
+  if (action) act(action.index);
+});
+
+$('center').addEventListener('mouseover', (event) => {
+  if (!state || animating) return;
+  const el = event.target.closest('.field.legal');
+  if (!el) return;
+  const action = targets().find((a) => a.area === el.dataset.area && a.field === Number(el.dataset.field));
+  if (action) $('hint').textContent = action.text;
+});
+
+document.addEventListener('click', (event) => {
+  if (!animating) return;
+  event.stopPropagation();
+  animating.skip();
+}, true);
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    if (animating) animating.skip();
+    else if (selected && Object.keys(picksByDie()).length > 1) { selected = null; render(); }
+  }
+});
+
+// ---------------------------------------------------------------- results
+
+function showResult() {
+  const r = state.result;
+  const areas = state.sheet.areas;
+  const head = '<tr><th></th>' + areas.map((a) => `<th>${esc(cap(a))}</th>`).join('') + '<th>Foxes</th><th>Total</th><th>Rank</th></tr>';
+  const rows = state.sheets.map((s) => {
+    const win = r.winners.includes(s.seat) ? ' class="win"' : '';
+    return `<tr${win}><td>${esc(s.name)}</td>` + areas.map((a) => `<td>${s.areas[a]}</td>`).join('') +
+      `<td>${s.foxes} × ${s.fox_value}</td><td>${s.total}</td><td>${r.ranks[s.seat]}</td></tr>`;
+  }).join('');
+  let body = `<table class="scores">${head}${rows}</table>`;
+  let title;
+  if (r.solo) {
+    title = `${state.sheets[0].total} points: ${r.solo.words}`;
+    body += '<div class="muted" style="margin:10px 0 4px">On the rulebook\'s solo scale:</div><div class="scale">' +
+      options.scale.map((b) => `<div class="${b.level === r.solo.level ? 'here' : ''}">${esc(b.band)}: ${esc(b.words)}</div>`).join('') + '</div>';
+  } else {
+    const winners = r.winners.map((s) => state.players[s].name);
+    const you = r.winners.includes(state.human);
+    title = you ? (winners.length > 1 ? 'You share the win!' : 'You win!') : `${winners.join(' and ')} ${winners.length > 1 ? 'share the win' : 'wins'}`;
+  }
+  $('result-title').textContent = title;
+  $('result-body').innerHTML = body;
+  $('result').classList.add('open');
+}
+
+// ---------------------------------------------------------------- the menu
+
+function seatSelect(value) {
+  const choices = [['human', 'You']].concat(options.agents.map((a) => [a.id, a.id]));
+  return '<select>' + choices.map(([id, label]) => `<option value="${id}"${id === value ? ' selected' : ''}>${esc(label)}</option>`).join('') + '</select>';
+}
+
+function renderSeats(seats) {
+  const el = $('seats');
+  el.innerHTML = '';
+  seats.forEach((seat, i) => {
+    const row = document.createElement('div');
+    row.innerHTML = `<div class="seat-row"><span>Seat ${i + 1}</span>${seatSelect(seat)}</div><div class="agent-note"></div>`;
+    const select = row.querySelector('select');
+    const note = row.querySelector('.agent-note');
+    const describe = () => {
+      const agent = options.agents.find((a) => a.id === select.value);
+      note.textContent = agent ? agent.description : '';
+    };
+    select.addEventListener('change', describe);
+    describe();
+    el.appendChild(row);
+  });
+}
+
+function menuSeats() { return [...$('seats').querySelectorAll('select')].map((s) => s.value); }
+
+function openMenu() {
+  const saved = JSON.parse(localStorage.getItem('clever-config') || 'null') || options.default;
+  const players = $('players');
+  players.innerHTML = '';
+  for (let n = options.min_players; n <= options.max_players; n++) {
+    players.insertAdjacentHTML('beforeend', `<option value="${n}"${n === saved.seats.length ? ' selected' : ''}>${n === 1 ? '1 (solo)' : n}</option>`);
+  }
+  renderSeats(saved.seats);
+  $('seed').value = '';
+  $('menu-cancel').style.display = state ? '' : 'none';
+  $('menu').classList.add('open');
+}
+
+$('players').addEventListener('change', () => {
+  const n = Number($('players').value);
+  const seats = menuSeats().slice(0, n);
+  while (seats.length < n) seats.push('heuristic');
+  if (!seats.includes('human')) seats[0] = 'human';
+  renderSeats(seats);
+});
+
+$('menu-start').addEventListener('click', async () => {
+  const seats = menuSeats();
+  if (seats.filter((s) => s === 'human').length !== 1) { toast('Choose "You" for exactly one seat.'); return; }
+  const seed = $('seed').value.trim();
+  const config = {seats, seed: seed === '' ? null : Number(seed), sheet: options.default.sheet};
+  try {
+    const data = await api('/api/new', config);
+    localStorage.setItem('clever-config', JSON.stringify({seats, sheet: config.sheet}));
+    $('menu').classList.remove('open');
+    $('result').classList.remove('open');
+    $('log').innerHTML = '';
+    await update(data.state, data.state.events);
+  } catch (err) {
+    toast(err.message);
+  }
+});
+
+$('menu-cancel').addEventListener('click', () => $('menu').classList.remove('open'));
+$('new-btn').addEventListener('click', openMenu);
+$('result-new').addEventListener('click', () => { $('result').classList.remove('open'); openMenu(); });
+$('result-close').addEventListener('click', () => $('result').classList.remove('open'));
+const download = () => { if (state) window.location.href = '/api/record'; };
+$('record-btn').addEventListener('click', download);
+$('result-record').addEventListener('click', download);
+
+(async function start() {
+  try {
+    options = await api('/api/options');
+    const data = await api('/api/state');
+    if (data.state) {
+      state = data.state;
+      data.state.events.forEach((e) => logLine(e, false));
+      render();
+      if (state.done) showResult();
+    } else {
+      openMenu();
+    }
+  } catch (err) {
+    toast('The server does not answer: ' + err.message);
+  }
+})();
+</script>
+</body>
+</html>
