@@ -1,7 +1,17 @@
-"""The built-in agents by name, as picklable recipes (so games can run in worker processes)."""
+"""The built-in agents by name, as picklable recipes (so games can run in worker processes).
+
+An agent with an optional dependency (the trained network needs PyTorch) names its class by import
+path, ``'module:Class'``, which is imported only when the agent is built; its spec lists what it
+``requires``, so it is listed everywhere and offered only where that is installed. Besides the
+names in :data:`AGENTS`, :func:`resolve_agent` takes ``neural:<checkpoint.pt>`` (and
+``neural-search:<checkpoint.pt>``): a network of one's own.
+"""
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
+import os
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,18 +26,44 @@ class AgentSpec:
     """A recipe for an agent: its class and keyword arguments; the agent takes the spec's name."""
 
     name: str
-    cls: type[Agent]
+    cls: type[Agent] | str  # a class, or 'module:Class', imported when the agent is built
     kwargs: tuple[tuple[str, Any], ...] = ()
     description: str = ''
+    requires: tuple[str, ...] = ()  # modules the agent needs beyond the core (e.g. 'torch')
 
     @classmethod
-    def of(cls, spec_name: str, agent_cls: type[Agent], /, description: str = '', **kwargs: Any) -> AgentSpec:
-        return cls(spec_name, agent_cls, tuple(sorted(kwargs.items())), description)
+    def of(
+        cls,
+        spec_name: str,
+        agent_cls: type[Agent] | str,
+        /,
+        description: str = '',
+        requires: tuple[str, ...] = (),
+        **kwargs: Any,
+    ) -> AgentSpec:
+        return cls(spec_name, agent_cls, tuple(sorted(kwargs.items())), description, requires)
+
+    @property
+    def available(self) -> bool:
+        """Whether everything the agent requires is installed."""
+        return all(importlib.util.find_spec(module) is not None for module in self.requires)
+
+    def agent_class(self) -> type[Agent]:
+        if not isinstance(self.cls, str):
+            return self.cls
+        module, _, attr = self.cls.partition(':')
+        agent_cls: type[Agent] = getattr(importlib.import_module(module), attr)
+        return agent_cls
 
     def build(self) -> Agent:
-        agent = self.cls(**dict(self.kwargs))
+        agent = self.agent_class()(**dict(self.kwargs))
         agent.name = self.name
         return agent
+
+
+NEURAL = 'clever.ml.agent:NeuralAgent'
+SEARCH = 'clever.ml.search:SearchAgent'
+NETWORK_AGENTS = {'neural': NEURAL, 'neural-search': SEARCH}  # the prefixes of neural:<checkpoint.pt>
 
 
 AGENTS: dict[str, AgentSpec] = {
@@ -58,13 +94,36 @@ AGENTS: dict[str, AgentSpec] = {
             LookaheadAgent,
             description='heuristic, plus expectimax over the next roll for active picks (on forks of the game)',
         ),
+        AgentSpec.of(
+            'neural',
+            NEURAL,
+            description='the bundled trained network, one forward pass per move (needs PyTorch)',
+            requires=('torch',),
+        ),
+        AgentSpec.of(
+            'neural-search',
+            SEARCH,
+            description='the bundled network, plus expectimax over the next roll for active picks (needs PyTorch)',
+            requires=('torch',),
+        ),
     )
 }
 
 
-def build_agent(name: str) -> Agent:
-    """A fresh agent by its registry name."""
+def resolve_agent(entry: str) -> AgentSpec:
+    """A registry name, or ``neural:<checkpoint.pt>`` / ``neural-search:<checkpoint.pt>`` for a network of one's own."""
+    prefix, colon, path = entry.partition(':')
+    if colon and prefix in NETWORK_AGENTS:
+        path = os.path.abspath(path)
+        label = f'{prefix}:{os.path.splitext(os.path.basename(path))[0]}'
+        cls = NETWORK_AGENTS[prefix]
+        return AgentSpec.of(label, cls, description=f'the network in {path}', requires=('torch',), checkpoint=path)
     try:
-        return AGENTS[name].build()
+        return AGENTS[entry]
     except KeyError:
-        raise ValueError(f'unknown agent {name!r}; known: {", ".join(AGENTS)}') from None
+        raise ValueError(f'unknown agent {entry!r}; known: {", ".join(AGENTS)} or neural:<checkpoint.pt>') from None
+
+
+def build_agent(name: str) -> Agent:
+    """A fresh agent by its registry name (or ``neural:<checkpoint.pt>``)."""
+    return resolve_agent(name).build()

@@ -112,6 +112,20 @@ def test_encoder_is_fixed_size_seat_relative_and_cached_correctly(players: int) 
     assert encoder.encode(game, 0) == _fresh(encoder, game, 0)  # the end of the game
 
 
+@pytest.mark.parametrize('players', [1, 2, 3, 4])
+def test_encoding_an_observation_gives_the_same_vector(players: int) -> None:
+    encoder = build_encoder('flat-v1', SHEET)
+    for seed in range(3):
+        rng = random.Random(seed)
+        game = Game(SHEET, players, seed=100 * players + seed)
+        decision = game.start()
+        while decision is not None:
+            for seat in range(players):  # deciding or not
+                assert encoder.encode_observation(game.observe(seat)) == encoder.encode(game, seat)
+            decision = game.step({seat: rng.choice(game.legal[seat]) for seat in decision.seats})
+        assert encoder.encode_observation(game.observe(0)) == encoder.encode(game, 0)
+
+
 def test_area_features_match_their_sizes() -> None:
     game, _ = play_match([build_agent('heuristic')], seed=4)
     for area_id, area in game.areas.items():

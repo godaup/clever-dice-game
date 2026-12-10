@@ -42,6 +42,10 @@ dev = [
     "bump2version>=1.0.1,<2",
     "build>=1.2,<2",
 ]
+ml = [
+    "torch>=2.2",
+    "numpy>=1.26",
+]
 
 [project.scripts]
 clever = "clever.cli:main"
@@ -56,6 +60,7 @@ exclude = ["tests*"]
 
 [tool.setuptools.package-data]
 "clever.sheets" = ["data/*.json"]
+"clever.ml" = ["pretrained/*.pt"]
 "clever.play" = ["static/*.html", "static/*.svg"]
 
 [tool.black]

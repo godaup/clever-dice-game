@@ -213,6 +213,18 @@ def test_menu_options() -> None:
     assert len(options['scale']) == 9 and options['colors']['blue']
 
 
+def test_agents_missing_a_requirement_are_not_offered(monkeypatch: pytest.MonkeyPatch) -> None:
+    from clever.agents import AGENTS, AgentSpec
+    from clever.play import session as session_module
+
+    spec = AgentSpec.of('oracle', 'no_such_module:Agent', requires=('no_such_module',))
+    monkeypatch.setitem(AGENTS, 'oracle', spec)
+    assert 'oracle' not in {agent['id'] for agent in menu_options()['agents']}
+    assert 'oracle' not in session_module.offered_agents()
+    with pytest.raises(ConfigError, match='unknown agent'):
+        HumanSession(GameConfig(seats=['human', 'oracle']))
+
+
 # ---------------------------------------------------------------- the server
 
 

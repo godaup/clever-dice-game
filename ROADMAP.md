@@ -170,19 +170,33 @@ clever are you?") is the headline.
 
 ## 5. The learned agent (`[ml]` extra)
 
+**Status: done.** Design in [`docs/architecture.md`](docs/architecture.md) (*The learned agent*),
+the recipe and its results in [`docs/training.md`](docs/training.md).
+
 1. `PolicyValueNet` (masked policy + value MLP), checkpoints carrying the variant and action space.
+   *Done*, checked against the sheet as built when loaded.
 2. Imitation of `heuristic`, then **PPO in solo** (reward: final score), then **multiplayer PPO**
-   (margin, self-play league with scripted agents and snapshots, as in `wonders`).
+   (margin, self-play league with scripted agents and snapshots, as in `wonders`). *Done*, imitating
+   `lookahead` instead: recording it is affordable on all cores, and its clone starts higher.
 3. **Search:** network-guided expectimax/MCTS over chance nodes for the rolls. No determinisation
    is needed, so search should help more here than in `wonders`; then distil it back into the network.
+   *Done* as expectimax over the next roll (`neural-search`): +2.8 ± 2.1 points solo, but only with
+   rollouts to the end of the game and a paired test before it overrides the policy (taking the best
+   mean outright cost 10–13 points). *Open:* distilling it back, MCTS over more than one roll.
 4. **A bundled network** (`neural`) with head-to-head numbers in the README; the `pretrained/`,
-   `train` CLI and sweep tooling from `wonders`.
+   `train` CLI and sweep tooling from `wonders`. *Done*, except the sweep tooling: `train collect |
+   imitate | ppo` with a metrics log, and the recipe as a document.
 5. A research question worth answering: **how high can a solo score go?** Where does the best agent
-   land on the rulebook's scale, and how far is that from the theoretical maximum?
+   land on the rulebook's scale, and how far is that from the theoretical maximum? *Partly
+   answered:* the network's median is 262, 16% of its games (21% with search) reach the top band
+   above 280, its best is 301; the distance to optimal play is still open.
 
 **Done when:** the bundled network beats the strongest scripted agent in head-to-head play and has
 the best solo mean score.
-**Effort:** ~6–8 days including training runs.
+**Result:** solo means on the same 500 seeds: `neural-search` 260.5, `neural` 257.7, `lookahead`
+207.5. The network wins 89.2% of 400 two-player games against `lookahead` (95% interval 86–92%),
+85.0% of three-player and 80.1% of four-player games against two or three of them. About 70 minutes
+of training on one desktop (30M learner steps). 235 tests (28 of them need PyTorch).
 
 ## 6. The full play experience
 

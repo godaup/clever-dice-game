@@ -5,7 +5,7 @@ from clever.agents.baselines import GreedyAgent
 from clever.agents.heuristic import HeuristicAgent
 from clever.agents.lookahead import LookaheadAgent
 from clever.agents.match import play_match
-from clever.agents.registry import AGENTS, AgentSpec, build_agent
+from clever.agents.registry import AGENTS, AgentSpec, build_agent, resolve_agent
 from clever.agents.value import Clock, Evaluator, Weights
 
 __all__ = [
@@ -21,4 +21,5 @@ __all__ = [
     'Weights',
     'build_agent',
     'play_match',
+    'resolve_agent',
 ]

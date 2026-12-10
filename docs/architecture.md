@@ -27,10 +27,11 @@ clever/
              the value function (value.py), heuristic, lookahead (search on forks), play_match, bench
   env/       Gym-/PettingZoo-style environments: the action space and masks, encoders, vector envs
   play/      browser play: the human session, a stdlib JSON server, SVG sheets, the page (static/)
-  ml/        (planned, optional torch) policy/value network, training
+  ml/        (optional, PyTorch) the policy/value network and checkpoints, the neural agent,
+             imitation, PPO, network-guided search; pretrained/ holds the bundled network
   render.py  plain-text sheets and score tables
   _mp.py     multiprocessing defaults shared by the benchmark and the vector envs
-  cli.py     `clever play | replay | sheet | agents | bench | gui`
+  cli.py     `clever play | replay | sheet | agents | bench | gui | train`
 ```
 
 Import direction is one-way: `sheets` → `areas` → `engine` → `agents` → `env` → `play`/`ml`.
@@ -234,6 +235,43 @@ processes change nothing but the time.
   boundaries much faster than lists. Workers start with `forkserver` once torch is loaded and run
   single-threaded (`clever/_mp.py`, also used by the benchmark).
 
+## The learned agent
+
+`clever/ml/` is the only package that imports PyTorch (the `[ml]` extra); nothing else imports it.
+The registry names its agents by import path (`AgentSpec('neural', 'clever.ml.agent:NeuralAgent',
+requires=('torch',))`), so they are listed, pickled and resolved without torch and imported only
+when built; the browser offers them only where torch is installed. Besides the registry names,
+`resolve_agent` takes `neural:<checkpoint.pt>` and `neural-search:<checkpoint.pt>` everywhere an
+agent is named (`clever play`, `bench`, the opponent pool of `train ppo`).
+
+* **Network** (`ml/model.py`): an MLP over the `flat-v1` encoding (529 inputs, already scaled to
+  about [0, 1], so no input statistics) with 3 hidden layers of 512 and two heads: one logit per
+  action index, illegal ones masked to the lowest float, and a value. The value is the rest of the
+  env's `dense` return from the decision on, times `VALUE_SCALE` (0.01): the points still to come
+  solo, the gain on the opponents' mean at a table. **Checkpoints** store the weights and shape, the
+  variant, the encoder's name and `ActionSpace.meta()`; `check_fit` compares these with the sheet as
+  built now, so a network never plays a layout it was not trained for.
+* **`neural`** (`ml/agent.py`): the most likely legal action (or a sample, seeded). It encodes the
+  `Observation` with `FlatEncoder.encode_observation`, which gives exactly the vector the
+  environments get from the game (`tests/test_env.py` checks every decision of random games), so
+  one network serves training and play. Checkpoints load once per process and device.
+* **Imitation** (`ml/imitation.py`): `collect` plays seeded games across processes and records each
+  teacher decision: the encoding, the mask, the teacher's action and the value target (the final
+  margin minus the margin at the decision). `train_imitation` fits cross-entropy plus value MSE.
+* **PPO** (`ml/ppo.py`, as in `wonders`): the learner plays one seat of every env of a
+  `SubprocVectorEnv`; env `i` has `tables[i % len(tables)]` players and the learner's seat rotates;
+  the other seats are drawn from a pool of registry names and `neural:` checkpoints, and with a
+  league the learner's snapshots join the pool. Rewards are `dense` times `VALUE_SCALE` with
+  `gamma = 1`, so returns are the final score (solo) or margin. Two env groups are stepped in a
+  pipeline (one simulates while the learner acts for the other), and `SyncVectorEnv` got the same
+  `step_async` / `step_wait` pair.
+* **`neural-search`** (`ml/search.py`): expectimax over the next roll for active picks, like
+  `lookahead` with the network in place of the heuristic. The policy's best candidates (plus a
+  reroll) are played on forks with the same sampled rolls; every seat then follows the network up
+  to the searching seat's next decision outside its active turn, where the value head estimates the
+  rest (`to_end` plays to the end of the game instead). The rollouts advance in lockstep, so each
+  step is one batched forward pass.
+
 ## Speed and caches
 
 Random agents, one core, Python 3.14 (December 2026):
@@ -299,7 +337,13 @@ network will cost more than the environments, so bitset sheets are not needed.
 * `tests/test_env.py`: every legal action maps to an index and back to the same object; the
   encoding is fixed-size, seat-relative and equal to a fresh one throughout games; every reward
   mode adds up to its definition; a learner seat played by an agent reproduces `play_match`; the
-  vector envs agree in and out of process and reset automatically.
+  vector envs agree in and out of process and reset automatically; encoding an observation gives
+  the game's vector at every decision.
+* `tests/test_ml.py` (skipped without PyTorch; a CI job of its own runs it on CPU torch): masking,
+  checkpoints and their fit checks, the agent plays the network's most likely action, seeded
+  sampling, specs that pickle and benchmark, search on common dice, value targets that are the
+  dense return, imitation that fits its teacher, GAE across game ends, the env layout, PPO in and
+  out of process with a league, and the `train` commands end to end.
 * `tests/test_play.py`: the events rebuild every sheet; layouts print every field once; the SVG
   marks exactly the filled fields; sessions for 1–4 players play to the end and their records
   replay; the server's routes and its refusal of foreign requests.

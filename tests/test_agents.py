@@ -5,7 +5,17 @@ import statistics
 
 import pytest
 
-from clever.agents import AGENTS, AgentSpec, Clock, Evaluator, GreedyAgent, HeuristicAgent, build_agent, play_match
+from clever.agents import (
+    AGENTS,
+    AgentSpec,
+    Clock,
+    Evaluator,
+    GreedyAgent,
+    HeuristicAgent,
+    build_agent,
+    play_match,
+    resolve_agent,
+)
 from clever.agents.bench import mean_interval, run_bench, run_solo, wilson_interval
 from clever.agents.value import own_sheet, round_parts
 from clever.agents.valued import placement_value
@@ -35,7 +45,7 @@ def observations(players: int, seed: int, agent: str = 'random') -> list[Observa
 # ---------------------------------------------------------------------- registry and play
 
 
-@pytest.mark.parametrize('name', sorted(AGENTS))
+@pytest.mark.parametrize('name', sorted(name for name, spec in AGENTS.items() if not spec.requires))  # neural: test_ml
 @pytest.mark.parametrize('players', [1, 3])
 def test_every_agent_plays_whole_games_reproducibly(name: str, players: int) -> None:
     a = play_match([build_agent(name) for _ in range(players)], seed=5)[1]
@@ -53,6 +63,20 @@ def test_specs_are_picklable_recipes() -> None:
     assert custom.build().reroll_samples == 2  # type: ignore[attr-defined]
     with pytest.raises(ValueError, match='unknown agent'):
         build_agent('genius')
+
+
+def test_specs_with_requirements_import_their_class_when_built() -> None:
+    lazy = AgentSpec.of('lazy', 'clever.agents.baselines:GreedyAgent', fox_weight=2.0)
+    assert lazy.available and pickle.loads(pickle.dumps(lazy)).build().fox_weight == 2.0  # type: ignore[attr-defined]
+    missing = AgentSpec.of('missing', 'no_such_module:Agent', requires=('no_such_module',))
+    assert not missing.available
+    with pytest.raises(ImportError):
+        missing.build()
+    spec = resolve_agent('neural:some/dir/net.pt')
+    assert spec.name == 'neural:net' and spec.requires == ('torch',)
+    assert dict(spec.kwargs)['checkpoint'].endswith('some/dir/net.pt')
+    assert resolve_agent('neural-search:x.pt').name == 'neural-search:x'
+    assert resolve_agent('heuristic') is AGENTS['heuristic']
 
 
 # ---------------------------------------------------------------------- the clock

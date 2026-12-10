@@ -87,10 +87,15 @@ class GameConfig:
         return {'seats': list(self.seats), 'seed': self.seed, 'sheet': self.sheet}
 
 
+def offered_agents() -> list[str]:
+    """The registry's agents whose requirements are installed (the network needs PyTorch)."""
+    return [name for name, spec in AGENTS.items() if spec.available]
+
+
 def menu_options() -> dict[str, Any]:
     """What the new-game menu offers."""
     return {
-        'agents': [{'id': name, 'description': spec.description} for name, spec in AGENTS.items()],
+        'agents': [{'id': name, 'description': AGENTS[name].description} for name in offered_agents()],
         'sheets': bundled_sheets(),
         'default': GameConfig().to_dict(),
         'min_players': MIN_PLAYERS,
@@ -109,9 +114,10 @@ class HumanSession:
             raise ConfigError(f'{MIN_PLAYERS} to {MAX_PLAYERS} players, not {len(seats)}')
         if seats.count(HUMAN) != 1:
             raise ConfigError('choose exactly one human seat')
-        unknown = [name for name in seats if name != HUMAN and name not in AGENTS]
+        offered = offered_agents()
+        unknown = [name for name in seats if name != HUMAN and name not in offered]
         if unknown:
-            raise ConfigError(f'unknown agent(s) {", ".join(unknown)}; known: {", ".join(AGENTS)}')
+            raise ConfigError(f'unknown agent(s) {", ".join(unknown)}; known: {", ".join(offered)}')
         if config.sheet not in bundled_sheets():
             raise ConfigError(f'unknown sheet {config.sheet!r}')
         self.config = config

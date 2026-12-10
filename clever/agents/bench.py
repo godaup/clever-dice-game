@@ -22,7 +22,7 @@ from typing import TypeVar
 
 from clever._mp import get_context, init_worker
 from clever.agents.match import play_match
-from clever.agents.registry import AGENTS, AgentSpec
+from clever.agents.registry import AgentSpec, resolve_agent
 from clever.sheets import load_sheet
 
 T = TypeVar('T')
@@ -154,15 +154,7 @@ def _map(fn: Callable[[T], R], jobs: list[T], processes: int) -> list[R]:
 
 
 def _specs(lineup: Sequence[Seat]) -> tuple[AgentSpec, ...]:
-    specs = []
-    for seat in lineup:
-        if isinstance(seat, AgentSpec):
-            specs.append(seat)
-        elif seat in AGENTS:
-            specs.append(AGENTS[seat])
-        else:
-            raise ValueError(f'unknown agent {seat!r}; known: {", ".join(AGENTS)}')
-    return tuple(specs)
+    return tuple(seat if isinstance(seat, AgentSpec) else resolve_agent(seat) for seat in lineup)
 
 
 def _dice_seed(seed: int, index: int) -> int:
@@ -176,7 +168,7 @@ def _columns(sheet_id: str) -> list[str]:
 def run_bench(
     lineup: Sequence[Seat], games: int = 200, seed: int = 0, processes: int = 1, sheet_id: str = 'ganz_schoen_clever'
 ) -> BenchResult:
-    """Play ``lineup`` (2-4 seats; registry names or specs) at one table ``games`` times.
+    """Play ``lineup`` (2-4 seats; registry names, ``neural:<path>`` or specs) at one table ``games`` times.
 
     Game ``g`` uses dice seed ``g // players`` and rotates the lineup by ``g % players`` seats, so
     a multiple of the player count gives every agent every seat with the same dice.

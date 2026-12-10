@@ -9,10 +9,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 It is the sibling of the `wonders` project (`../wonders`, a 7 Wonders-style engine) and follows its
 tooling, layering and conventions; when in doubt, look at how `wonders` does it.
 
-**Status:** phases 1–4 of `ROADMAP.md` are done: the base game engine for 1–4 players and
+**Status:** phases 1–5 of `ROADMAP.md` are done: the base game engine for 1–4 players and
 solo, records and replay, positions and forks, the agents (random, greedy and archetypes,
-heuristic, lookahead), the benchmark, the CLI, play in the browser (`clever gui`), and the training
-environments. The specification lives in `docs/`:
+heuristic, lookahead), the benchmark, the CLI, play in the browser (`clever gui`), the training
+environments, and the learned agent (`clever.ml`, the bundled network `neural` and `neural-search`).
+The specification lives in `docs/`:
 
 * `docs/rules/ganz-schoen-clever.md`: the rules and the complete score sheet layout (the source
   of truth for the engine; its *Rule decisions* settle what the rulebook leaves open).
@@ -39,13 +40,18 @@ The `makefile` is the task runner (activate the venv first):
 - `make coverage`: pytest with branch coverage
 
 `tox` mirrors CI (py311–py314 plus format-check, lint, build). CI installs the package (not
-editable), so an untracked file fails there: check `git status` for new files. JSON sheet data and
-the page's static files must be listed under `[tool.setuptools.package-data]`.
+editable), so an untracked file fails there: check `git status` for new files. JSON sheet data,
+the page's static files and the bundled network must be listed under
+`[tool.setuptools.package-data]`. The `ml` CI job runs `tests/test_ml.py` on CPU-only torch; the
+main matrix skips it.
 
 The console entry point `clever` maps to `clever.cli:main`, a Click group: `clever play` (one game
 between agents, transcript + sheets + scores, `-r` saves the record), `clever replay <record.json>`,
 `clever sheet`, `clever agents`, `clever bench` (`--solo`, `-p` processes), `clever gui` (the browser
-page on 127.0.0.1:8766).
+page on 127.0.0.1:8766), `clever train collect | imitate | ppo` (needs PyTorch: the `[ml]` extra).
+Agents are named by registry name or `neural:<checkpoint.pt>` / `neural-search:<checkpoint.pt>`
+(`resolve_agent`). Training runs belong in `runs/` (ignored); `docs/training.md` is the recipe of the
+bundled network.
 
 ## Architecture (details in docs/architecture.md)
 
@@ -90,7 +96,13 @@ page on 127.0.0.1:8766).
   from the areas' layouts, fields tagged `data-area` / `data-field`), `server.py` (stdlib, one game,
   moves only from local JSON requests), `static/index.html` (vanilla JS, no build step).
 - `clever/render.py`: text sheets and score tables (CLI).
-- Planned: `clever/ml/` (optional torch).
+- `clever/ml/` (the only package importing torch; the registry names its agents by import path,
+  `AgentSpec(..., 'clever.ml.agent:NeuralAgent', requires=('torch',))`, built lazily): `model.py`
+  (`PolicyValueNet`, checkpoints with the variant and `ActionSpace.meta()`, `check_fit`,
+  `VALUE_SCALE`), `agent.py` (`NeuralAgent`, encodes with `FlatEncoder.encode_observation`),
+  `imitation.py` (`collect`, `Dataset`, `train_imitation`), `ppo.py` (`PPOConfig`, `train_ppo`:
+  tables of 1-4, opponent pool, league), `search.py` (`SearchAgent`: expectimax over the next roll,
+  rollouts to the end, a paired test before overriding the policy), `pretrained/clever-v1.pt`.
 
 Import direction is one-way: sheets → areas → engine → agents → env; `play` and `ml` sit on top.
 
@@ -102,7 +114,10 @@ Invariants to keep:
   `PlayerState.enter / add_fox / unlock / spend / restore` bump. Never change `areas`, `foxes`, `earned`
   or `used` directly (tests may, before anything was scored, observed or encoded). Cached views are
   shared, so they stay read-only (tuples, mapping proxies). A change to the encoding is a new encoder
-  name (checkpoints name theirs), never an edit of `flat-v1`.
+  name (checkpoints name theirs), never an edit of `flat-v1`; `encode` and `encode_observation` must
+  give the same vector (`tests/test_env.py`). A change to a sheet's fields or the action space makes
+  `check_fit` refuse the bundled network: retrain it (`docs/training.md`) and keep its metadata free
+  of local paths.
 - `CompiledSheet` (areas, die routes, interned actions) is cached per sheet **object**
   (`compile_sheet`), because `Sheet` equality ignores area parameters.
 - **Forks** (`tests/test_fork.py`): everything a turn needs to resume must be in the `Snapshot`

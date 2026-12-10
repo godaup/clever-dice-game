@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+* **The learned agent** (phase 5, `clever.ml`, the optional `[ml]` extra with PyTorch): a policy/value
+  network (MLP 3 × 512 over `flat-v1`, masked policy, value of the rest of the `dense` return) with
+  checkpoints that carry their variant and are checked against it; `neural` (the bundled
+  `clever-v1.pt`) and `neural-search` (expectimax over the next roll on forks, rollouts to the end
+  of the game, and a paired test before it overrides the policy); imitation (`collect`,
+  `train_imitation`) and PPO (`train_ppo`: solo and tables of 1–4, opponents from a pool of agents
+  and checkpoints, a self-play league, pipelined env groups); `clever train collect | imitate |
+  ppo`. The bundled network, cloned from `lookahead` and trained for 30M learner steps, averages
+  257.7 solo (search: 260.5; `lookahead`: 207.5) and wins 89% of two-player games against
+  `lookahead`, 85% at three and 80% at four (`docs/training.md`).
+* Agents can be named `neural:<checkpoint.pt>` (and `neural-search:<checkpoint.pt>`) wherever agents
+  are named: `clever play`, `clever bench`, the opponent pool. Registry specs may name their class
+  by import path and list what they `require`; `clever agents` marks what is not installed and the
+  browser offers only what is.
+* `FlatEncoder.encode_observation`: the same vector from an `Observation`, so a network plays
+  through the agent interface; `SyncVectorEnv` has `step_async` / `step_wait` like the subprocess
+  version. CI runs the network's tests in a job of its own on CPU-only PyTorch.
 * **Training environments** (phase 4, `clever.env`, no new dependency): `ActionSpace` (395 actions
   for the base game: a pick per die and field, a placement per field, reroll, skip, stop; masks);
   the `flat-v1` encoder (529 floats: global state, then every seat from the observer on, padded to

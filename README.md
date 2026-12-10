@@ -21,10 +21,12 @@
 
 ## Status
 
-**The base game is playable in the browser**, solo or at a table of up to four with agents. The
-engine has every rule from the rulebook, replayable game records, and copies of any position for
-search (`Game.fork`). Agents from random to a searching `lookahead`, a benchmark and training
-environments are in place; a trained network comes next: see the [roadmap](ROADMAP.md).
+**The base game is playable in the browser**, solo or at a table of up to four with agents, up to
+a **trained network** that averages 258 points solo and wins 89% of two-player games against the
+best scripted agent. The engine has every rule from the rulebook, replayable game records, and
+copies of any position for search (`Game.fork`); a benchmark, training environments and the
+training pipeline are in place. Analysis of your moves, ratings and German come next: see the
+[roadmap](ROADMAP.md).
 
 ## Play in the browser
 
@@ -63,22 +65,51 @@ clever bench -a heuristic,greedy --solo -g 500 -p 8  # solo scores on the same d
 | `greedy`    | the most points now; `grid`, `track` and `fox` weigh yellow/blue, green/purple or foxes higher |
 | `heuristic` | the projected final score of its sheet, the dice a pick leaves for the turn, sampled rerolls |
 | `lookahead` | the heuristic, plus expectimax over the next roll on copies of the game |
+| `neural` | the bundled network's most likely move (needs PyTorch) |
+| `neural-search` | the network, plus expectimax over the next roll with rollouts to the end of the game |
 
 Solo scores, 500 games each on the same dice (`clever bench --solo -g 500`, December 2026); the
 rulebook rates a solo game from below 140 up to above 280 in steps of 20:
 
-| Agent       | Mean (95%)  | 10th–90th percentile | Median | ≥ 160 | ≥ 200 | ≥ 240 |
-|-------------|-------------|----------------------|--------|-------|-------|-------|
-| `lookahead` | 207.5 ± 2.3 | 173–242              | 209    | 95%   | 64%   | 12%   |
-| `heuristic` | 197.3 ± 2.8 | 153–237              | 199    | 86%   | 50%   | 8%    |
-| `track`     | 108.5 ± 1.6 | 85–134               | 108    | 0.6%  | 0     | 0     |
-| `grid`      | 106.1 ± 1.5 | 85–129               | 105    | 0.2%  | 0     | 0     |
-| `greedy`    | 105.8 ± 1.3 | 88–127               | 105    | 0.2%  | 0     | 0     |
-| `fox`       | 105.7 ± 1.2 | 88–126               | 105    | 0.2%  | 0     | 0     |
-| `random`    | 75.3 ± 1.8  | 51–104               | 74     | 0     | 0     | 0     |
+| Agent           | Mean (95%)  | 10th–90th percentile | Median | ≥ 160 | ≥ 200 | ≥ 240 | ≥ 280 |
+|-----------------|-------------|----------------------|--------|-------|-------|-------|-------|
+| `neural-search` | 260.5 ± 2.3 | 233–286              | 266    | 99%   | 97%   | 86%   | 21%   |
+| `neural`        | 257.7 ± 2.3 | 233–285              | 262    | 98%   | 97%   | 83%   | 16%   |
+| `lookahead`     | 207.5 ± 2.3 | 173–242              | 209    | 95%   | 64%   | 12%   | 0     |
+| `heuristic`     | 197.3 ± 2.8 | 153–237              | 199    | 86%   | 50%   | 8%    | 0.4%  |
+| `track`         | 108.5 ± 1.6 | 85–134               | 108    | 0.6%  | 0     | 0     | 0     |
+| `grid`          | 106.1 ± 1.5 | 85–129               | 105    | 0.2%  | 0     | 0     | 0     |
+| `greedy`        | 105.8 ± 1.3 | 88–127               | 105    | 0.2%  | 0     | 0     | 0     |
+| `fox`           | 105.7 ± 1.2 | 88–126               | 105    | 0.2%  | 0     | 0     | 0     |
+| `random`        | 75.3 ± 1.8  | 51–104               | 74     | 0     | 0     | 0     | 0     |
 
 At the table, `heuristic` wins every one of 400 two-player games against `greedy`, and `lookahead`
-wins 62.5% (95% interval 56–69%) of 200 against `heuristic`.
+wins 62.5% (95% interval 56–69%) of 200 against `heuristic`. The network wins 89.2% (86–92%) of 400
+two-player games against `lookahead`, 85.0% of 300 three-player games against two of them and 80.1%
+of 400 four-player games against three (fair shares: 50%, 33%, 25%).
+
+## The trained network
+
+```
+pip install -e ".[ml]"                 # PyTorch and NumPy
+clever play -a neural -n 1 -q          # a solo game of the bundled network
+clever bench -a neural,lookahead -g 200 -p 8
+```
+
+With PyTorch installed, the browser offers `neural` and `neural-search` as opponents too. The
+network is an MLP (3 × 512) over the environments' encoding with a policy and a value head, cloned
+from `lookahead` and then trained with PPO, solo and at tables of up to four against itself; the
+recipe, its cost (about 70 minutes on a desktop with one GPU) and what did not work are in
+[docs/training.md](docs/training.md). Train your own and play or benchmark it as
+`neural:<checkpoint.pt>`:
+
+```
+clever train collect -n 6000 -t lookahead -p 12 -o data.pt      # record a teacher's decisions
+clever train imitate data.pt --epochs 20 -o clone.pt             # clone them
+clever train ppo --init clone.pt --tables 1 -n 300 -o solo.pt    # improve it with PPO
+clever train ppo --init solo.pt --tables 1,2,3,4 --opponents heuristic --league --snapshot-every 50 -o table.pt
+clever bench -a neural:table.pt,neural --solo -g 500 -p 8
+```
 
 ## Training environments
 
@@ -111,15 +142,16 @@ per core.
 * [The successor games](docs/variants.md): *Doppelt so clever*, *Clever hoch drei*, *Clever 4ever*,
   and what they demand of the engine.
 * [Architecture](docs/architecture.md): packages, area kinds, the turn coroutine and its events,
-  positions and forks, the agents and the benchmark, records, browser play and the training
-  environments.
+  positions and forks, the agents and the benchmark, records, browser play, the training
+  environments and the learned agent.
+* [Training the bundled network](docs/training.md): the recipe step by step, with its results.
 
 ## Development
 
 ```
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -e ".[test,dev]"
+pip install -e ".[test,dev]"      # add ml for the network and its tests (tests/test_ml.py)
 make test                        # format, lint (flake8 + mypy), pytest
 ```
 

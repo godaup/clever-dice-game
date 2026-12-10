@@ -15,9 +15,15 @@ in turn order), padded with empty blocks up to four seats, so one network fits e
 
 A seat's block depends only on its sheet, so it is cached on the player by
 ``PlayerState.version`` (like the observation's views) and shared by every observer.
+
+:meth:`FlatEncoder.encode_observation` gives the same vector from an
+:class:`~clever.engine.Observation`, for agents (a trained network playing through the agent
+interface); it costs more, as nothing is cached there.
 """
 
 from __future__ import annotations
+
+from collections.abc import Callable, Collection, Mapping, Sequence
 
 from clever.engine import (
     ACTIVE,
@@ -29,10 +35,13 @@ from clever.engine import (
     SOLO_PASSIVE,
     DecisionKind,
     Game,
+    Observation,
     PlayerState,
+    ScoreBreakdown,
+    SheetView,
     compile_sheet,
 )
-from clever.sheets import CHOICE, MARK, NUMBER, Sheet
+from clever.sheets import CHOICE, MARK, NUMBER, Bonus, Sheet
 
 MAX_PLAYERS = 4
 PARTS = (GIFTS, ACTIVE, PASSIVE, SOLO_PASSIVE)
@@ -84,43 +93,88 @@ class FlatEncoder:
 
     def encode(self, game: Game, seat: int) -> list[float]:
         """The game from ``seat``'s view."""
-        out = self._global(game, seat)
+        decision = game.decision
+        out = self._global(
+            seat,
+            game.n,
+            game.round,
+            game.rounds,
+            game.part,
+            game.roll_number,
+            decision.kind if decision is not None and seat in decision.seats else None,
+            game.active,
+            game.extra_used[seat],
+            game.values,
+            game.location,
+            game.bonus,
+        )
         n = game.n
         for offset in range(MAX_PLAYERS):
             out.extend(self._seat(game.players[(seat + offset) % n]) if offset < n else self._absent)
         return out
 
-    def _global(self, game: Game, seat: int) -> list[float]:
+    def encode_observation(self, obs: Observation) -> list[float]:
+        """The same vector as :meth:`encode`, from the observation of the seat."""
+        out = self._global(
+            obs.seat,
+            obs.players,
+            obs.round,
+            obs.rounds,
+            obs.part,
+            obs.roll,
+            obs.decision,
+            obs.active,
+            obs.extra_used,
+            {die: value for die, (value, _) in obs.dice.items()},
+            {die: where for die, (_, where) in obs.dice.items()},
+            obs.bonus,
+        )
+        for offset in range(MAX_PLAYERS):
+            out.extend(self._view(obs.sheets[offset]) if offset < obs.players else self._absent)
+        return out
+
+    def _global(
+        self,
+        seat: int,
+        n: int,
+        round_: int,
+        rounds: int,
+        part: str,
+        roll: int,
+        deciding: DecisionKind | None,
+        active: int | None,
+        extra: Collection[str],
+        values: Mapping[str, int],
+        location: Mapping[str, str],
+        bonus: Bonus | None,
+    ) -> list[float]:
+        """The global block; ``deciding`` is the open decision's kind if the observer takes part in it."""
         v = [0.0] * self.global_size
-        v[game.n - 1] = 1.0
+        v[n - 1] = 1.0
         i = MAX_PLAYERS
-        if game.round:
-            v[i + game.round - 1] = 1.0
+        if round_:
+            v[i + round_ - 1] = 1.0
         i += self.max_rounds
-        v[i] = (game.rounds - game.round) / self.max_rounds
+        v[i] = (rounds - round_) / self.max_rounds
         i += 1
-        v[i + PARTS.index(game.part)] = 1.0
+        v[i + PARTS.index(part)] = 1.0
         i += len(PARTS)
-        v[i + game.roll_number] = 1.0
+        v[i + roll] = 1.0
         i += ROLLS
-        decision = game.decision
-        if decision is not None and seat in decision.seats:
-            v[i + DECISIONS.index(decision.kind)] = 1.0
+        if deciding is not None:
+            v[i + DECISIONS.index(deciding)] = 1.0
         i += len(DECISIONS)
-        active = game.active
-        on_turn = game.part in (ACTIVE, PASSIVE) and active is not None
-        v[i + ((active - seat) % game.n if on_turn and active is not None else MAX_PLAYERS)] = 1.0
+        on_turn = part in (ACTIVE, PASSIVE) and active is not None
+        v[i + ((active - seat) % n if on_turn and active is not None else MAX_PLAYERS)] = 1.0
         i += MAX_PLAYERS + 1
-        extra = game.extra_used[seat]
         for die in self.dice:
-            value = game.values[die]
+            value = values[die]
             if value:
                 v[i + value - 1] = 1.0
-            v[i + 6 + LOCATIONS.index(game.location[die])] = 1.0
+            v[i + 6 + LOCATIONS.index(location[die])] = 1.0
             if die in extra:
                 v[i + 9] = 1.0
             i += 10
-        bonus = game.bonus
         if bonus is not None:
             options = bonus.options if bonus.kind == CHOICE else (bonus,)
             v[i] = 1.0
@@ -138,28 +192,40 @@ class FlatEncoder:
         cached = player.encoded
         if cached is not None and cached[0] == player.version and cached[1] == self.name:
             return cached[2]
-        score = player.score(self.areas)
+        result = self._block(player.areas, player.score(self.areas), player.foxes, player.available, player.earned)
+        player.encoded = (player.version, self.name, result)
+        return result
+
+    def _view(self, view: SheetView) -> tuple[float, ...]:
+        return self._block(view.areas, view.score, view.foxes, view.available, view.actions_earned)
+
+    def _block(
+        self,
+        areas: Mapping[str, Sequence[int]],
+        score: ScoreBreakdown,
+        foxes: int,
+        available: Callable[[str], int],
+        earned: Mapping[str, int],
+    ) -> tuple[float, ...]:
+        """One seat's block from its sheet."""
         block = [1.0]
         features = self._features
         if len(features) > FEATURE_CACHE:
             features.clear()
         for area_id, area in self.areas.items():
-            state = player.areas[area_id]
-            key = (area_id, tuple(state))
+            key = (area_id, tuple(areas[area_id]))
             cached_features = features.get(key)
             if cached_features is None:
-                cached_features = features[key] = area.features(state)
+                cached_features = features[key] = area.features(list(key[1]))
             block.extend(cached_features)
         block.extend(score.areas[area_id] / POINTS_SCALE for area_id in self.area_ids)
-        block.append(player.foxes / 5.0)
+        block.append(foxes / 5.0)
         block.append(score.fox_points / POINTS_SCALE)
         for action, length in self.tracks.items():
-            block.append(player.available(action) / length)
-            block.append(player.earned[action] / length)
+            block.append(available(action) / length)
+            block.append(earned[action] / length)
         block.append(score.total / TOTAL_SCALE)
-        result = tuple(block)
-        player.encoded = (player.version, self.name, result)
-        return result
+        return tuple(block)
 
 
 ENCODERS: dict[str, type[FlatEncoder]] = {FlatEncoder.name: FlatEncoder}

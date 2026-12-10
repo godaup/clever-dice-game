@@ -34,7 +34,7 @@ VecStep = tuple[list[EnvObs], list[float], list[bool], list[bool], list[dict[str
 try:  # optional: arrays pickle far faster than lists of Python floats
     import numpy as np
 except ImportError:  # pragma: no cover - NumPy comes with the [ml] extra, not with the core package
-    np = None
+    np = None  # type: ignore[assignment]
 
 
 @dataclass(frozen=True)
@@ -109,6 +109,7 @@ class SyncVectorEnv:
         self.num_envs = len(self.envs)
         self.action_space = self.envs[0].env.action_space
         self.observation_size = self.envs[0].env.observation_size
+        self._pending: VecStep | None = None
 
     def reset(self, seed: int | None = None) -> tuple[list[EnvObs], list[dict[str, Any]]]:
         pairs = [env.reset(None if seed is None else seed + i) for i, env in enumerate(self.envs)]
@@ -118,6 +119,16 @@ class SyncVectorEnv:
         if len(actions) != self.num_envs:
             raise ValueError(f'expected {self.num_envs} actions, got {len(actions)}')
         return _transpose([env.step(a) for env, a in zip(self.envs, actions, strict=True)])
+
+    def step_async(self, actions: Sequence[int]) -> None:
+        """As :meth:`SubprocVectorEnv.step_async` (the step happens here, at once)."""
+        self._pending = self.step(actions)
+
+    def step_wait(self) -> VecStep:
+        pending, self._pending = self._pending, None
+        if pending is None:
+            raise RuntimeError('step_wait() without step_async()')
+        return pending
 
     def close(self) -> None:
         pass
