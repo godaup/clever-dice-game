@@ -36,8 +36,10 @@ def test_store_saves_lists_loads_and_deletes(tmp_path: Path) -> None:
     assert store.list_games() == []
     first, second = new_id(), new_id()
     assert first != second and first[:8].isdigit()
+    # games listed in the order they were created (ids made in the same millisecond may not sort)
+    store.save_game({'id': second, 'note': 'b', 'created': '2026-12-10T10:00:01.000+00:00'})
     store.save_game({'id': first, 'record': {'big': 1}, 'analysis': {'big': 2}, 'note': 'a'})
-    store.save_game({'id': second, 'note': 'b'})
+    store.save_game({**store.load_game(first), 'created': '2026-12-10T10:00:00.000+00:00'})
     loaded = store.load_game(first)
     assert loaded['schema'] == SCHEMA and loaded['created'] and loaded['record'] == {'big': 1}
     listed = store.list_games()

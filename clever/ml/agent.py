@@ -54,16 +54,17 @@ class NeuralAgent(Agent):
         seed: int | None = None,
         device: str = 'cpu',
     ) -> None:
+        net: PolicyValueNet
         if model is None:
             path = os.path.abspath(checkpoint or pretrained_path())
-            model, meta = _shared_checkpoint(path, device)
+            net, meta = _shared_checkpoint(path, device)
         else:
             from clever.ml.model import variant_meta
 
             meta = meta or variant_meta()
             check_fit(model, meta)
-            model = model.to(device).eval()
-        self.model = model
+            net = model.to(device).eval()
+        self.model: PolicyValueNet = net
         self.meta = meta
         self.device = torch.device(device)
         self.sample = sample

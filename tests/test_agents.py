@@ -2,6 +2,7 @@
 
 import pickle
 import statistics
+from pathlib import Path
 
 import pytest
 
@@ -74,7 +75,7 @@ def test_specs_with_requirements_import_their_class_when_built() -> None:
         missing.build()
     spec = resolve_agent('neural:some/dir/net.pt')
     assert spec.name == 'neural:net' and spec.requires == ('torch',)
-    assert dict(spec.kwargs)['checkpoint'].endswith('some/dir/net.pt')
+    assert Path(dict(spec.kwargs)['checkpoint']).parts[-3:] == ('some', 'dir', 'net.pt')
     assert resolve_agent('neural-search:x.pt').name == 'neural-search:x'
     assert resolve_agent('heuristic') is AGENTS['heuristic']
 
