@@ -16,18 +16,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from clever.areas.base import (
-    BLANK_SLOT,
-    BONUS_SLOT,
-    CROSS,
-    EMPTY,
-    FIELD_SLOT,
-    NOTE_SLOT,
-    POINTS_SLOT,
-    Area,
-    Slot,
-    State,
-)
+from clever.areas.base import BLANK_SLOT, BONUS_SLOT, CROSS, EMPTY, FIELD_SLOT, POINTS_SLOT, Area, Slot, State
+from clever.i18n import Message, join, msg
 from clever.sheets import AreaSpec, Bonus, SheetError
 
 
@@ -121,9 +111,9 @@ class GridArea(Area):
             points += self.count_points[self.filled(state)]
         return points
 
-    def field_label(self, field: int) -> str:
+    def field_message(self, field: int) -> Message:
         r, c = self.positions[field]
-        return f'{self.values[field]} (row {r + 1}, column {c + 1})'
+        return msg('{value} (row {row}, column {column})', value=self.values[field], row=r + 1, column=c + 1)
 
     def render(self, state: State) -> list[str]:
         at = {pos: f for f, pos in enumerate(self.positions)}
@@ -166,9 +156,10 @@ class GridArea(Area):
             elif extra.get('points'):
                 slots.append(Slot(self.rows, self.columns + i, POINTS_SLOT, text=str(extra['points'])))
         if self.sum_of:
-            slots.append(Slot(row, 0, NOTE_SLOT, text='a die counts as ' + ' + '.join(self.sum_of)))
+            dice = join([msg(die, 'area') for die in self.sum_of], ' + ')
+            slots.append(Slot.note(row, 0, msg('a die counts as {dice}', dice=dice)))
             row += 1
         if self.count_points is not None:
             table = '  '.join(f'{n}:{points}' for n, points in enumerate(self.count_points) if n)
-            slots.append(Slot(row, 0, NOTE_SLOT, text=f'marks:points  {table}'))
+            slots.append(Slot.note(row, 0, msg('marks:points  {table}', table=table)))
         return tuple(slots)

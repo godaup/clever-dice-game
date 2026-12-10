@@ -14,7 +14,8 @@ An X (a mark without a number) fills the next field regardless of its minimum.
 
 from __future__ import annotations
 
-from clever.areas.base import BONUS_SLOT, CROSS, EMPTY, FIELD_SLOT, NOTE_SLOT, POINTS_SLOT, Area, Slot, State
+from clever.areas.base import BONUS_SLOT, CROSS, EMPTY, FIELD_SLOT, POINTS_SLOT, Area, Slot, State
+from clever.i18n import Message, msg
 from clever.sheets import AreaSpec, Bonus, SheetError
 
 
@@ -75,13 +76,12 @@ class TrackArea(Area):
         filled = self.filled(state)
         return self.points[filled - 1] if filled else 0
 
-    def field_label(self, field: int) -> str:
-        extra = ''
+    def field_message(self, field: int) -> Message:
         if self.multipliers[field] != 1:
-            extra = f' x{self.multipliers[field]}'
-        elif self.minimums[field] > 1:
-            extra = f' >={self.minimums[field]}'
-        return f'#{field + 1}{extra}'
+            return msg('#{n} x{multiplier}', n=field + 1, multiplier=self.multipliers[field])
+        if self.minimums[field] > 1:
+            return msg('#{n} >={minimum}', n=field + 1, minimum=self.minimums[field])
+        return msg('#{n}', n=field + 1)
 
     def render(self, state: State) -> list[str]:
         cells = []
@@ -137,8 +137,8 @@ class TrackArea(Area):
             if self.scoring == 'last':
                 slots.append(Slot(points_row, f, POINTS_SLOT, text=str(self.points[f])))
         if self.increasing:
-            rule = 'each number higher than the one before'
+            rule = msg('each number higher than the one before')
             if self.reset_after is not None:
-                rule += f', anything after a {self.reset_after}'
-            slots.append(Slot(points_row + 1, 0, NOTE_SLOT, text=rule))
+                rule = msg('each number higher than the one before, anything after a {n}', n=self.reset_after)
+            slots.append(Slot.note(points_row + 1, 0, rule))
         return tuple(slots)

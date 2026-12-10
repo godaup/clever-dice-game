@@ -8,20 +8,25 @@
 <style>
   :root {
     --ink: #2b2b2b; --muted: #6f7680; --line: #d9dce1; --paper: #ffffff; --bg: #f3f1ec;
-    --accent: #c2362f; --hl: #fff2a6; --hl-strong: #ffd84d; --ok: #2f7d46;
+    --accent: #c2362f; --hl: #fff2a6; --hl-strong: #ffd84d; --ok: #2f7d46; --warn: #c98a12;
+    --best: #2f7d46; --good: #7fae5a; --inaccuracy: #e0b030; --mistake: #e07b25; --blunder: #c2362f;
   }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
-  header { display: flex; align-items: center; gap: 14px; padding: 8px 16px; background: var(--paper); border-bottom: 1px solid var(--line); }
+  header { display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: var(--paper); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   header img { width: 28px; height: 28px; }
   header h1 { font-size: 20px; margin: 0; letter-spacing: 0.5px; }
-  #status { flex: 1; color: var(--muted); font-size: 15px; }
+  #status { flex: 1; color: var(--muted); font-size: 15px; min-width: 200px; }
   #status b { color: var(--ink); }
   button { font: inherit; font-size: 14px; padding: 6px 12px; border: 1px solid #b9bec6; border-radius: 6px; background: var(--paper); cursor: pointer; }
   button:hover:not(:disabled) { background: #f0f2f5; }
   button.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
   button.primary:hover:not(:disabled) { background: #444; }
+  button.danger { color: var(--accent); border-color: var(--accent); }
+  button.small { font-size: 12px; padding: 3px 8px; }
   button:disabled { opacity: 0.5; cursor: default; }
+  select { font: inherit; font-size: 14px; padding: 5px 6px; border: 1px solid #b9bec6; border-radius: 6px; background: var(--paper); }
+  .hidden { display: none !important; }
   main { display: grid; grid-template-columns: 290px minmax(380px, 520px) 1fr; gap: 16px; padding: 16px; align-items: start; }
   .panel { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
   .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); margin: 0 0 8px; }
@@ -35,8 +40,13 @@
   .die.usable { cursor: pointer; box-shadow: 0 0 0 3px var(--hl-strong); }
   .die.usable:hover { transform: translateY(-2px); }
   .die.selected { box-shadow: 0 0 0 4px var(--accent); }
+  .die.advised::after { content: "★"; position: absolute; top: -10px; right: -8px; color: var(--best); font-size: 16px; }
   .die.used { opacity: 0.35; }
-  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+  #coach { margin-top: 10px; font-size: 13px; line-height: 1.45; }
+  #coach ol { margin: 4px 0 0; padding-left: 20px; }
+  #coach li.top { font-weight: 600; color: var(--best); }
+  #coach .note { color: var(--muted); font-size: 12px; margin-top: 4px; }
   .sheet-card { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 14px; }
   .sheet-card.active { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
   .sheet-card h3 { margin: 0 0 6px; font-size: 15px; display: flex; gap: 8px; align-items: baseline; }
@@ -49,6 +59,7 @@
   svg.sheet .field.legal { cursor: pointer; }
   svg.sheet .field.legal rect { fill: var(--hl); stroke: var(--accent); stroke-width: 3; }
   svg.sheet .field.legal:hover rect { fill: var(--hl-strong); }
+  svg.sheet .field.advised rect { stroke: var(--best); stroke-width: 4; }
   svg.sheet .field.pending .mark { opacity: 0; }
   svg.sheet .field.flash rect { animation: flash 1.2s ease-out; }
   @keyframes flash { 0% { fill: var(--hl-strong); stroke-width: 4; } 100% { fill: var(--paper); } }
@@ -58,18 +69,20 @@
   #log .turn { color: var(--muted); margin-top: 4px; }
   #log .new { background: #fff7cc; }
   .muted { color: var(--muted); }
-  #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--accent); color: #fff; padding: 8px 16px; border-radius: 8px; display: none; z-index: 30; }
+  #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--accent); color: #fff; padding: 8px 16px; border-radius: 8px; display: none; z-index: 40; }
   .overlay { position: fixed; inset: 0; background: rgba(30, 30, 30, 0.45); display: none; align-items: center; justify-content: center; z-index: 20; }
   .overlay.open { display: flex; }
-  .dialog { background: var(--paper); border-radius: 12px; padding: 20px 24px; min-width: 360px; max-width: 92vw; max-height: 92vh; overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,0.25); }
+  .dialog { background: var(--paper); border-radius: 12px; padding: 20px 24px; min-width: 360px; max-width: 94vw; max-height: 92vh; overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,0.25); }
+  .dialog.wide { width: 900px; }
   .dialog h2 { margin: 0 0 12px; font-size: 20px; }
+  .dialog h3 { margin: 16px 0 6px; font-size: 15px; }
   .dialog label { display: block; margin: 8px 0 4px; font-size: 14px; }
-  .dialog select, .dialog input { font: inherit; font-size: 14px; padding: 5px 8px; border: 1px solid #b9bec6; border-radius: 6px; }
+  .dialog input { font: inherit; font-size: 14px; padding: 5px 8px; border: 1px solid #b9bec6; border-radius: 6px; }
   .seat-row { display: flex; gap: 10px; align-items: center; margin: 6px 0; }
   .seat-row span { width: 60px; font-size: 14px; color: var(--muted); }
   .seat-row select { flex: 1; }
   .agent-note { font-size: 12px; color: var(--muted); margin-left: 70px; }
-  .dialog .buttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+  .dialog .buttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
   table.scores { border-collapse: collapse; font-size: 14px; margin: 8px 0; }
   table.scores th, table.scores td { padding: 4px 10px; text-align: right; border-bottom: 1px solid var(--line); }
   table.scores th:first-child, table.scores td:first-child { text-align: left; }
@@ -77,35 +90,71 @@
   .scale div { font-size: 14px; padding: 2px 8px; border-radius: 5px; }
   .scale div.here { background: var(--hl-strong); font-weight: 700; }
   .busy #prompt::after { content: "  …"; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+  .chip { font-size: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 2px 9px; background: #fafafa; }
+  .tier-bronze { border-color: #c08457; } .tier-silver { border-color: #9aa0a8; } .tier-gold { border-color: #d4a017; } .tier-legendary { border-color: #8650b8; }
+  /* analysis */
+  .labels { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 4px; }
+  .label { font-size: 12px; border-radius: 10px; padding: 2px 9px; color: #fff; }
+  .label.best { background: var(--best); } .label.good { background: var(--good); } .label.inaccuracy { background: var(--inaccuracy); color: var(--ink); }
+  .label.mistake { background: var(--mistake); } .label.blunder { background: var(--blunder); }
+  .progress { height: 8px; background: #eceef1; border-radius: 4px; overflow: hidden; margin: 8px 0; }
+  .progress div { height: 100%; background: var(--ink); width: 0; transition: width 0.3s; }
+  .moment { border-left: 4px solid var(--line); padding: 4px 10px; margin: 8px 0; font-size: 14px; line-height: 1.45; }
+  .moment.mistake { border-color: var(--mistake); } .moment.blunder { border-color: var(--blunder); } .moment.inaccuracy { border-color: var(--inaccuracy); }
+  .moment .where { color: var(--muted); font-size: 12px; }
+  ul.patterns { margin: 4px 0; padding-left: 20px; font-size: 14px; line-height: 1.5; }
+  table.moves { border-collapse: collapse; font-size: 13px; width: 100%; }
+  table.moves th, table.moves td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  table.moves td.num { text-align: right; white-space: nowrap; }
+  svg.chart { width: 100%; height: 170px; display: block; }
+  /* games and achievements */
+  .game-row { display: grid; grid-template-columns: 150px 1fr auto; gap: 10px; align-items: center; padding: 8px 4px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .game-row.current { background: #fffbe6; }
+  .game-row .when { color: var(--muted); font-size: 12px; }
+  .game-row .actions { display: flex; gap: 6px; }
+  .rating-card { display: flex; gap: 18px; align-items: center; margin-bottom: 10px; }
+  .rating-card .big { font-size: 30px; font-weight: 700; }
+  .ach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+  .ach { border: 2px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; grid-template-columns: 34px 1fr; gap: 2px 8px; font-size: 13px; }
+  .ach .icon { font-size: 24px; grid-row: span 3; align-self: center; }
+  .ach .name { font-weight: 700; font-size: 14px; }
+  .ach.locked { opacity: 0.5; filter: grayscale(0.8); }
+  .ach .bar { height: 5px; background: #eceef1; border-radius: 3px; overflow: hidden; margin-top: 3px; }
+  .ach .bar div { height: 100%; background: var(--ink); }
   @media (max-width: 1100px) { main { grid-template-columns: 290px 1fr; } #right { grid-column: 1 / -1; } }
-  @media (max-width: 720px) { main { grid-template-columns: 1fr; } }
+  @media (max-width: 720px) { main { grid-template-columns: 1fr; } .game-row { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <header>
   <img src="/favicon.svg" alt="">
   <h1>clever</h1>
-  <div id="status">Start a game.</div>
-  <label class="muted" style="font-size:13px"><input type="checkbox" id="animate" checked> animate</label>
-  <button id="record-btn" title="Download the game record (clever replay checks it)">Record ↓</button>
-  <button id="new-btn" class="primary">New game</button>
+  <div id="status" data-i18n>Start a game.</div>
+  <select id="lang" data-i18n-attrs="title" title="Language"></select>
+  <label class="muted" style="font-size:13px"><input type="checkbox" id="animate" checked> <span data-i18n>animate</span></label>
+  <button id="record-btn" data-i18n-attrs="title" title="Download the game record (clever replay checks it)" data-i18n>Record ↓</button>
+  <button id="games-btn" data-i18n>Games</button>
+  <button id="ach-btn" data-i18n>Achievements</button>
+  <button id="new-btn" class="primary" data-i18n>New game</button>
 </header>
 <main>
   <div id="left">
     <div class="panel">
-      <h2>Your move</h2>
+      <h2 data-i18n>Your move</h2>
       <div id="prompt">…</div>
       <div id="hint"></div>
-      <div class="tray-label" id="pool-label">Rolled</div>
+      <div class="tray-label" id="pool-label" data-i18n>Rolled</div>
       <div class="tray" id="pool"></div>
-      <div class="tray-label" id="fields-label">Dice fields</div>
+      <div class="tray-label" id="fields-label" data-i18n>Dice fields</div>
       <div class="tray" id="fields"></div>
-      <div class="tray-label">Silver platter</div>
+      <div class="tray-label" data-i18n>Silver platter</div>
       <div class="tray" id="platter"></div>
       <div class="controls" id="controls"></div>
+      <div id="coach"></div>
     </div>
     <div class="panel" style="margin-top:16px">
-      <h2>What happened</h2>
+      <h2 data-i18n>What happened</h2>
       <div id="log"></div>
     </div>
   </div>
@@ -115,14 +164,14 @@
 
 <div class="overlay" id="menu">
   <div class="dialog">
-    <h2>New game</h2>
-    <label>Players <select id="players"></select></label>
+    <h2 data-i18n>New game</h2>
+    <label><span data-i18n>Players</span> <select id="players"></select></label>
     <div id="seats"></div>
-    <label>Seed <input id="seed" type="number" placeholder="random" style="width:140px"></label>
-    <div class="muted" style="font-size:12px;margin-top:4px">The same seed and seats give the same dice.</div>
+    <label><span data-i18n>Seed</span> <input id="seed" type="number" data-i18n-attrs="placeholder" placeholder="random" style="width:140px"></label>
+    <div class="muted" style="font-size:12px;margin-top:4px" data-i18n>The same seed and seats give the same dice.</div>
     <div class="buttons">
-      <button id="menu-cancel">Cancel</button>
-      <button id="menu-start" class="primary">Start</button>
+      <button id="menu-cancel" data-i18n>Cancel</button>
+      <button id="menu-start" class="primary" data-i18n>Start</button>
     </div>
   </div>
 </div>
@@ -131,10 +180,42 @@
   <div class="dialog">
     <h2 id="result-title">Game over</h2>
     <div id="result-body"></div>
+    <div id="result-extra"></div>
     <div class="buttons">
-      <button id="result-record">Record ↓</button>
-      <button id="result-close">Look at the sheets</button>
-      <button id="result-new" class="primary">New game</button>
+      <button id="result-analyse" data-i18n>Analyse my moves</button>
+      <button id="result-record" data-i18n>Record ↓</button>
+      <button id="result-close" data-i18n>Look at the sheets</button>
+      <button id="result-new" class="primary" data-i18n>New game</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="analysis">
+  <div class="dialog wide">
+    <h2 data-i18n>Analysis of your moves</h2>
+    <div id="analysis-body"></div>
+    <div class="buttons">
+      <button id="analysis-close" class="primary" data-i18n>Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="games">
+  <div class="dialog wide">
+    <h2 data-i18n>Your games</h2>
+    <div id="games-body"></div>
+    <div class="buttons">
+      <button id="games-close" class="primary" data-i18n>Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="achievements">
+  <div class="dialog wide">
+    <h2 data-i18n>Achievements</h2>
+    <div id="ach-body"></div>
+    <div class="buttons">
+      <button id="ach-close" class="primary" data-i18n>Close</button>
     </div>
   </div>
 </div>
@@ -146,12 +227,56 @@ const $ = (id) => document.getElementById(id);
 const PIPS = {1: [[2, 2]], 2: [[1, 1], [3, 3]], 3: [[1, 1], [2, 2], [3, 3]], 4: [[1, 1], [3, 1], [1, 3], [3, 3]],
   5: [[1, 1], [3, 1], [2, 2], [1, 3], [3, 3]], 6: [[1, 1], [3, 1], [1, 2], [3, 2], [1, 3], [3, 3]]};
 const DELAY = {enter: 520, roll: 380, round: 450, turn: 380};
+const LABELS = ['best', 'good', 'inaccuracy', 'mistake', 'blunder'];
+const N = (s) => s;  // marks text translated later through a variable (tests/test_i18n.py finds it)
+const LABEL_NAMES = {best: N('best'), good: N('good'), inaccuracy: N('inaccuracy'), mistake: N('mistake'), blunder: N('blunder')};
+const TIER_NAMES = {bronze: N('bronze'), silver: N('silver'), gold: N('gold'), legendary: N('legendary')};
+const GROUP_NAMES = {solo: N('Solo'), table: N('At the table'), sheet: N('On the sheet'), career: N('Career')};
+const KIND_NAMES = {active_pick: N('active pick'), passive_pick: N('passive pick'), extra_die: N('extra die'), bonus: N('bonus')};
 
 let options = null;
 let state = null;
 let selected = null;      // the die chosen for a pick
 let busy = false;
 let animating = null;     // {skip: fn} while events replay
+let advice = null;        // the coach's moves for the open decision
+let polling = null;       // the analysis poll timer
+
+const store = {
+  get(key, fallback) { try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch (e) { return fallback; } },
+  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* storage unavailable */ } },
+};
+
+// ---------------------------------------------------------------- translations
+
+let lang = 'en';
+let L = {};
+const fmtNum = (x, digits) => {  // the language's decimal separator, and a real minus sign
+  const s = (digits === undefined ? String(x) : Number(x).toFixed(digits)).replace(/^-/, '\u2212');
+  return L._decimal ? s.replace('.', L._decimal) : s;
+};
+function t(s, vars, ctx) {  // translate s and fill its {fields}
+  const text = (ctx && L[s + '|' + ctx]) || L[s] || s;
+  return vars ? text.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? (typeof vars[k] === 'number' ? fmtNum(vars[k]) : String(vars[k])) : m)) : text;
+}
+const withLang = (path) => path + (path.includes('?') ? '&' : '?') + 'lang=' + encodeURIComponent(lang);
+function applyStatic() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-i18n]').forEach((e) => { if (e.dataset.en === undefined) e.dataset.en = e.textContent; e.textContent = t(e.dataset.en); });
+  document.querySelectorAll('[data-i18n-attrs]').forEach((e) => e.dataset.i18nAttrs.split(',').forEach((a) => {
+    const key = 'en_' + a;
+    if (e.dataset[key] === undefined) e.dataset[key] = e.getAttribute(a) || '';
+    e.setAttribute(a, t(e.dataset[key]));
+  }));
+}
+async function loadLanguage(code) {
+  lang = code;
+  L = code === 'en' ? {} : await (await fetch('/api/locale?lang=' + encodeURIComponent(code))).json();
+  store.set('clever-lang', code);
+  applyStatic();
+}
+const fmtDate = (iso) => { try { return new Date(iso).toLocaleString(lang, {dateStyle: 'medium', timeStyle: 'short'}); } catch (e) { return iso || ''; } };
+const ordinal = (n) => (L._ordinal ? L._ordinal.replace('{n}', n) : n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'));
 
 function esc(text) {
   return String(text).replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
@@ -167,7 +292,7 @@ function toast(message) {
 
 async function api(path, body) {
   const init = body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)};
-  const response = await fetch(path, init);
+  const response = await fetch(withLang(path), init);
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || response.statusText);
   return data;
@@ -175,21 +300,12 @@ async function api(path, body) {
 
 // ---------------------------------------------------------------- names and words
 
-function nameOf(seat) { return seat === null || seat === undefined ? 'The table' : state.players[seat].name; }
+function nameOf(seat) { return seat === null || seat === undefined ? t('The table') : state.players[seat].name; }
 function isYou(seat) { return seat === state.human; }
-function cap(text) { return text.charAt(0).toUpperCase() + text.slice(1); }
 
 function eventLine(e) {
-  if (e.kind === 'round') return {cls: 'round', text: `Round ${e.round}`};
-  if (e.kind === 'turn') {
-    const who = nameOf(e.seat);
-    const verb = isYou(e.seat) ? 'are' : 'is';
-    return {cls: 'turn', text: e.part === 'active' ? `${who} ${verb} active` : `${who} ${verb} passive`};
-  }
-  if (e.kind === 'roll') return {cls: '', text: 'Roll: ' + e.dice.map(([die, value]) => `${die} ${value}`).join(', ')};
-  if (e.kind === 'end') return {cls: 'round', text: 'Game over: ' + e.totals.map((t, seat) => `${nameOf(seat)} ${t}`).join(', ')};
-  const text = e.text.replace(/^P(\d+)/, (_, seat) => nameOf(Number(seat))).replace(' -> ', ' → ');
-  return {cls: '', text};
+  const cls = e.kind === 'round' || e.kind === 'end' ? 'round' : (e.kind === 'turn' ? 'turn' : '');
+  return {cls, text: e.text};
 }
 
 // ---------------------------------------------------------------- dice
@@ -206,11 +322,16 @@ function picksByDie() {
   return byDie;
 }
 
+function advisedAction() {
+  return advice && advice.length ? state.actions[advice[0].index] : null;
+}
+
 function renderDice() {
   const byDie = picksByDie();
   const usable = Object.keys(byDie);
   if (usable.length === 1) selected = usable[0];
   if (selected && !byDie[selected]) selected = null;
+  const best = advisedAction();
   const trays = {pool: [], field: [], platter: []};
   const dice = Object.fromEntries(state.dice.map((d) => [d.die, d]));
   for (const d of state.dice) if (d.location === 'pool' || d.location === 'platter') trays[d.location].push(d);
@@ -228,18 +349,20 @@ function renderDice() {
       div.className = 'die';
       if (byDie[d.die]) div.classList.add('usable');
       if (d.die === selected) div.classList.add('selected');
+      if (best && best.die === d.die) div.classList.add('advised');
       if (state.extra_used.includes(d.die)) div.classList.add('used');
-      div.title = `${d.die} ${d.value}` + (byDie[d.die] ? ' (click to use it)' : '');
+      div.title = `${d.name} ${d.value}` + (byDie[d.die] ? ' ' + t('(click to use it)') : '');
       div.innerHTML = dieSvg(d.value, d.color);
       if (byDie[d.die]) div.addEventListener('click', () => { selected = d.die; renderDice(); highlight(); });
       el.appendChild(div);
     }
   }
   const active = state.done ? null : state.active;
-  $('pool-label').textContent = active === null || state.part === 'solo_passive' ? 'Rolled' : `${nameOf(active)} rolled`;
-  let fields = 'Dice fields';
-  if (state.part === 'solo_passive') fields = 'The three higher dice';
-  else if (active !== null) fields = isYou(active) ? 'Your dice fields' : `${nameOf(active)}'s dice fields`;
+  if (active === null || state.part === 'solo_passive') $('pool-label').textContent = t('Rolled');
+  else $('pool-label').textContent = isYou(active) ? t('You rolled') : t('{name} rolled', {name: nameOf(active)});
+  let fields = t('Dice fields');
+  if (state.part === 'solo_passive') fields = t('The three higher dice');
+  else if (active !== null) fields = isYou(active) ? t('Your dice fields') : t("{name}'s dice fields", {name: nameOf(active)});
   $('fields-label').textContent = fields;
 }
 
@@ -248,7 +371,7 @@ function renderDice() {
 function sheetCard(sheet) {
   const active = state.active === sheet.seat && state.part !== 'gifts' && !state.done;
   const agent = sheet.agent === 'human' ? '' : `<span class="agent">${esc(sheet.agent)}</span>`;
-  const badge = active ? '<span class="badge">active</span>' : '';
+  const badge = active ? `<span class="badge">${esc(t('active'))}</span>` : '';
   return `<div class="sheet-card${active ? ' active' : ''}" data-seat="${sheet.seat}">
     <h3>${esc(sheet.name)} ${agent} ${badge}<span class="total">${sheet.total}</span></h3>${sheet.svg}</div>`;
 }
@@ -271,34 +394,39 @@ function targets() {
 }
 
 function highlight() {
-  document.querySelectorAll('.field.legal').forEach((el) => el.classList.remove('legal'));
+  document.querySelectorAll('.field.legal, .field.advised').forEach((el) => el.classList.remove('legal', 'advised'));
   if (busy || animating) return;
   for (const a of targets()) {
     const el = fieldEl(state.human, a.area, a.field);
     if (el) el.classList.add('legal');
+  }
+  const best = advisedAction();
+  if (best && best.area !== undefined && (best.kind === 'place' || best.die === selected)) {
+    const el = fieldEl(state.human, best.area, best.field);
+    if (el) el.classList.add('advised');
   }
 }
 
 // ---------------------------------------------------------------- prompt and controls
 
 function promptText() {
-  if (state.done) return 'The game is over.';
+  if (state.done) return esc(t('The game is over.'));
   const d = state.decision;
   const solo = state.players.length === 1;
   if (d === 'bonus') {
     const gift = state.part === 'gifts';
-    return `<b>${gift ? 'Round gift' : 'Bonus'}:</b> place ${esc(state.bonus.text)}. Click a highlighted field.`;
+    return t(gift ? '<b>Round gift:</b> place {bonus}. Click a highlighted field.' : '<b>Bonus:</b> place {bonus}. Click a highlighted field.', {bonus: esc(state.bonus.text)});
   }
-  if (d === 'active_pick') return `<b>Roll ${state.roll} of 3.</b> Choose a die, then a field. Lower dice go to the platter.`;
+  if (d === 'active_pick') return t('<b>Roll {n} of 3.</b> Choose a die, then a field. Lower dice go to the platter.', {n: state.roll});
   if (d === 'passive_pick') {
     const fromPlatter = state.actions.some((a) => a.kind === 'pick' && state.dice.find((x) => x.die === a.die).location === 'platter');
     if (!fromPlatter && state.actions.some((a) => a.kind === 'pick')) {
-      return '<b>No platter die fits</b>, so pick one of the dice on the dice fields.';
+      return t('<b>No platter die fits</b>, so pick one of the dice on the dice fields.');
     }
-    return solo ? '<b>Passive turn:</b> use one of the three lowest dice.' : `<b>Passive turn:</b> use one die from ${esc(nameOf(state.active))}'s platter.`;
+    return solo ? t('<b>Passive turn:</b> use one of the three lowest dice.') : t("<b>Passive turn:</b> use one die from {name}'s platter.", {name: esc(nameOf(state.active))});
   }
-  if (d === 'extra_die') return '<b>Extra die:</b> use any die once more (each die once), or stop.';
-  return 'Waiting…';
+  if (d === 'extra_die') return t('<b>Extra die:</b> use any die once more (each die once), or stop.');
+  return esc(t('Waiting…'));
 }
 
 function renderControls() {
@@ -308,40 +436,87 @@ function renderControls() {
   for (const a of state.actions) {
     if (a.kind === 'pick' || a.kind === 'place') continue;
     const button = document.createElement('button');
-    button.textContent = a.kind === 'reroll' ? 'Reroll' : (a.kind === 'skip' ? 'Use no die' : 'Stop');
+    button.textContent = a.kind === 'reroll' ? t('Reroll') : (a.kind === 'skip' ? t('Use no die') : t('Stop'));
     button.title = a.text;
     button.disabled = busy || !!animating;
+    const best = advisedAction();
+    if (best && best.index === a.index) button.style.boxShadow = '0 0 0 3px var(--best)';
     button.addEventListener('click', () => act(a.index));
     el.appendChild(button);
   }
   const reroll = state.actions.find((a) => a.kind === 'reroll');
   if (reroll) {
     const left = state.sheets[state.human].actions.reroll;
-    el.insertAdjacentHTML('beforeend', `<span class="muted" style="font-size:12px;align-self:center">${left} reroll${left === 1 ? '' : 's'} left</span>`);
+    el.insertAdjacentHTML('beforeend', `<span class="muted" style="font-size:12px">${esc(t(left === 1 ? '{n} reroll left' : '{n} rerolls left', {n: left}))}</span>`);
+  }
+  const hint = document.createElement('button');
+  hint.className = 'small';
+  hint.textContent = t('Hint');
+  hint.title = t('The coach rates your best moves (the game is then not rated)');
+  hint.disabled = busy || !!animating || state.actions.length < 2;
+  hint.style.marginLeft = 'auto';
+  hint.addEventListener('click', askHint);
+  el.appendChild(hint);
+}
+
+function renderCoach() {
+  const el = $('coach');
+  if (!advice || state.done) { el.innerHTML = state.hints ? `<div class="note">${esc(t('Played with the coach ({n} hints), so the game is not rated.', {n: state.hints}))}</div>` : ''; return; }
+  const measure = state.players.length === 1 ? t('expected final score') : t('expected final margin');
+  const items = advice.map((a, i) => {
+    const value = a.value === null ? '' : ` — ${fmtNum(a.value, 1)}` + (i ? ` (−${fmtNum(a.loss, 1)})` : '');
+    return `<li class="${i === 0 ? 'top' : ''}">${esc(a.text)}${value}</li>`;
+  }).join('');
+  el.innerHTML = `<b>${esc(t('Coach'))}</b> <span class="muted">(${esc(measure)})</span><ol>${items}</ol>` +
+    `<div class="note">${esc(t('Played with the coach ({n} hints), so the game is not rated.', {n: state.hints}))}</div>`;
+}
+
+async function askHint() {
+  if (busy || animating) return;
+  busy = true;
+  render();
+  $('hint').textContent = t('The coach is thinking…');
+  try {
+    const data = await api('/api/hint', {});
+    advice = data.hint;
+    state.hints = Math.max(state.hints, 1);
+    const best = advisedAction();
+    if (best && best.kind === 'pick') selected = best.die;
+  } catch (err) {
+    toast(err.message);
+  }
+  busy = false;
+  $('hint').textContent = '';
+  render();
+  if (advice) {
+    const data = await api('/api/state');  // the hint count
+    state.hints = data.state.hints;
+    renderCoach();
   }
 }
 
 function renderStatus() {
   if (!state) return;
   if (state.done) {
-    $('status').innerHTML = '<b>Game over.</b> ' + state.sheets.map((s) => `${esc(s.name)} ${s.total}`).join(' · ');
+    $('status').innerHTML = `<b>${esc(t('Game over.'))}</b> ` + state.sheets.map((s) => `${esc(s.name)} ${s.total}`).join(' · ');
     return;
   }
   let turn;
-  if (state.part === 'gifts') turn = 'round gifts';
-  else if (state.part === 'solo_passive') turn = 'your passive turn';
-  else if (isYou(state.active)) turn = 'your active turn';
-  else turn = `${esc(nameOf(state.active))}'s turn, you are passive`;
-  $('status').innerHTML = `<b>Round ${state.round} of ${state.rounds}</b> · ${turn}`;
+  if (state.part === 'gifts') turn = t('round gifts');
+  else if (state.part === 'solo_passive') turn = t('your passive turn');
+  else if (isYou(state.active)) turn = t('your active turn');
+  else turn = t("{name}'s turn, you are passive", {name: nameOf(state.active)});
+  $('status').innerHTML = `<b>${esc(t('Round {n} of {rounds}', {n: state.round, rounds: state.rounds}))}</b> · ${esc(turn)}`;
 }
 
 function render() {
+  if (!state) return;
   renderStatus();
   renderDice();
   renderSheets();
   $('prompt').innerHTML = promptText();
-  $('hint').textContent = '';
   renderControls();
+  renderCoach();
   highlight();
   document.body.classList.toggle('busy', busy);
 }
@@ -406,11 +581,12 @@ function replay(events) {
 async function update(newState, events) {
   state = newState;
   selected = null;
+  advice = null;
   const replaying = events && events.length;
   if (replaying && $('animate').checked) animating = {skip() {}};  // no targets until the replay ends
   render();
   if (replaying) {
-    $('hint').textContent = $('animate').checked ? 'Click anywhere to skip the replay.' : '';
+    $('hint').textContent = $('animate').checked ? t('Click anywhere to skip the replay.') : '';
     await replay(events);
     $('hint').textContent = '';
     render();
@@ -471,7 +647,8 @@ document.addEventListener('keydown', (event) => {
 function showResult() {
   const r = state.result;
   const areas = state.sheet.areas;
-  const head = '<tr><th></th>' + areas.map((a) => `<th>${esc(cap(a))}</th>`).join('') + '<th>Foxes</th><th>Total</th><th>Rank</th></tr>';
+  const head = '<tr><th></th>' + areas.map((a) => `<th>${esc(state.sheet.area_names[a])}</th>`).join('') +
+    `<th>${esc(t('Foxes'))}</th><th>${esc(t('Total'))}</th><th>${esc(t('Rank'))}</th></tr>`;
   const rows = state.sheets.map((s) => {
     const win = r.winners.includes(s.seat) ? ' class="win"' : '';
     return `<tr${win}><td>${esc(s.name)}</td>` + areas.map((a) => `<td>${s.areas[a]}</td>`).join('') +
@@ -480,23 +657,228 @@ function showResult() {
   let body = `<table class="scores">${head}${rows}</table>`;
   let title;
   if (r.solo) {
-    title = `${state.sheets[0].total} points: ${r.solo.words}`;
-    body += '<div class="muted" style="margin:10px 0 4px">On the rulebook\'s solo scale:</div><div class="scale">' +
+    title = t('{total} points: {words}', {total: state.sheets[0].total, words: r.solo.words});
+    body += `<div class="muted" style="margin:10px 0 4px">${esc(t("On the rulebook's solo scale:"))}</div><div class="scale">` +
       options.scale.map((b) => `<div class="${b.level === r.solo.level ? 'here' : ''}">${esc(b.band)}: ${esc(b.words)}</div>`).join('') + '</div>';
   } else {
     const winners = r.winners.map((s) => state.players[s].name);
     const you = r.winners.includes(state.human);
-    title = you ? (winners.length > 1 ? 'You share the win!' : 'You win!') : `${winners.join(' and ')} ${winners.length > 1 ? 'share the win' : 'wins'}`;
+    if (you) title = winners.length > 1 ? t('You share the win!') : t('You win!');
+    else title = t(winners.length > 1 ? '{names} share the win' : '{names} wins', {names: winners.join(' & ')});
   }
   $('result-title').textContent = title;
   $('result-body').innerHTML = body;
+  $('result-extra').innerHTML = '';
   $('result').classList.add('open');
+  resultExtras();
+}
+
+async function resultExtras() {
+  // the rating change and the achievements this game earned
+  if (!options.saving) return;
+  try {
+    const [games, ach] = await Promise.all([api('/api/games'), api('/api/achievements')]);
+    const entry = games.games.find((g) => g.id === state.id);
+    if (!entry) return;
+    const parts = [];
+    if (entry.rating) parts.push(`<div>${esc(t('Your rating: {before} → {after}', {before: entry.rating.before, after: entry.rating.after}))}</div>`);
+    else if (entry.hints) parts.push(`<div class="muted">${esc(t('Played with the coach ({n} hints), so the game is not rated.', {n: entry.hints}))}</div>`);
+    const byId = Object.fromEntries(ach.achievements.map((a) => [a.id, a]));
+    const fresh = entry.achievements.filter((id) => byId[id] && byId[id].earned && byId[id].earned.game === state.id);
+    if (fresh.length) {
+      parts.push(`<div style="margin-top:8px">${esc(t('New achievements:'))}</div><div class="chips">` +
+        fresh.map((id) => `<span class="chip tier-${byId[id].tier}" title="${esc(byId[id].description)}">${byId[id].icon} ${esc(byId[id].name)}</span>`).join('') + '</div>');
+    }
+    $('result-extra').innerHTML = parts.join('');
+  } catch (err) { /* the result stands without the extras */ }
+}
+
+// ---------------------------------------------------------------- the move analysis
+
+async function openAnalysis() {
+  $('result').classList.remove('open');
+  $('analysis').classList.add('open');
+  $('analysis-body').innerHTML = `<div class="muted">${esc(t('Rating every move: each candidate is played to the end of the game over the same sampled dice…'))}</div><div class="progress"><div id="analysis-bar"></div></div>`;
+  try {
+    const started = await api('/api/analyse', {});
+    if (started.status === 'done') { await showAnalysis(); return; }
+    clearInterval(polling);
+    polling = setInterval(pollAnalysis, 700);
+  } catch (err) {
+    $('analysis-body').textContent = err.message;
+  }
+}
+
+async function pollAnalysis() {
+  try {
+    const data = await api('/api/analysis');
+    if (data.status === 'running') {
+      const bar = $('analysis-bar');
+      if (bar && data.total) bar.style.width = `${Math.round(100 * data.done / data.total)}%`;
+      return;
+    }
+    clearInterval(polling);
+    if (data.status === 'done') renderAnalysis(data.report);
+    else $('analysis-body').textContent = data.error || t('The analysis failed.');
+  } catch (err) {
+    clearInterval(polling);
+    $('analysis-body').textContent = err.message;
+  }
+}
+
+async function showAnalysis() {
+  const data = await api('/api/analysis');
+  if (data.status === 'done') renderAnalysis(data.report);
+}
+
+function labelChip(name, count) {
+  return `<span class="label ${name}">${esc(t(LABEL_NAMES[name], null, 'label'))}${count === undefined ? '' : ': ' + count}</span>`;
+}
+
+function chart(report) {
+  const values = report.decisions.map((d) => d.value);
+  if (values.length < 2) return '';
+  const w = 860, h = 170, pad = 28;
+  const lo = Math.min(...values), hi = Math.max(...values);
+  const span = Math.max(hi - lo, 1);
+  const x = (i) => pad + (w - 2 * pad) * i / (values.length - 1);
+  const y = (v) => h - pad - (h - 2 * pad) * (v - lo) / span;
+  const line = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const dots = report.decisions.map((d, i) => d.label === 'best' || d.label === 'good' ? '' :
+    `<circle cx="${x(i).toFixed(1)}" cy="${y(d.value).toFixed(1)}" r="5" fill="var(--${d.label})"><title>${esc(t('Round {n}', {n: d.round}))}: ${esc(d.played.text)} (−${fmtNum(d.loss, 1)})</title></circle>`).join('');
+  const measure = report.measure === 'score' ? t('expected final score') : t('expected final margin');
+  return `<svg class="chart" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+    <text x="${pad}" y="14" font-size="12" fill="#6f7680">${esc(measure)}: ${fmtNum(hi, 0)}</text>
+    <text x="${pad}" y="${h - 6}" font-size="12" fill="#6f7680">${fmtNum(lo, 0)}</text>
+    <polyline points="${line}" fill="none" stroke="#2b2b2b" stroke-width="2"/>${dots}</svg>`;
+}
+
+function where(d) {
+  const parts = [t('Round {n}', {n: d.round})];
+  if (d.roll) parts.push(t('roll {n}', {n: d.roll}));
+  parts.push(t(KIND_NAMES[d.kind]));
+  return parts.join(', ') + (d.dice_text ? ' · ' + d.dice_text : '');
+}
+
+function renderAnalysis(report) {
+  const s = report.summary;
+  const measure = report.measure === 'score' ? t('final score') : t('final margin');
+  let html = `<div>${esc(t('{n} decisions, each rated by playing it and the best alternatives to the end of the game ({samples} sampled rolls, {policy}). The loss is the expected cost in {measure}.', {n: s.decisions, samples: report.samples, policy: report.policy, measure}))}</div>`;
+  html += '<div class="labels">' + LABELS.map((name) => labelChip(name, s[name])).join('') + '</div>';
+  html += `<div><b>${esc(t('Expected points lost: {loss}', {loss: fmtNum(s.loss, 1)}))}</b> · ${esc(t('accuracy {pct}%', {pct: Math.round(100 * s.accuracy)}))}</div>`;
+  html += chart(report);
+  html += `<h3>${esc(t('Key moments'))}</h3>`;
+  if (!report.moments.length) html += `<div class="muted">${esc(t('No move cost clearly more than the noise.'))}</div>`;
+  for (const i of report.moments) {
+    const d = report.decisions[i];
+    html += `<div class="moment ${d.label}"><div class="where">${esc(where(d))}</div>` +
+      `<div>${labelChip(d.label)} ${esc(t('You played {move}', {move: d.played.text}))} <b>−${fmtNum(d.loss, 1)}</b></div>` +
+      `<div>${esc(t('Better: {move}', {move: d.best.text}))}</div>` +
+      (d.reason ? `<div class="muted">${esc(t('Your move: {reason}', {reason: d.reason}))}</div>` : '') + '</div>';
+  }
+  html += `<h3>${esc(t('Patterns'))}</h3><ul class="patterns">` + report.patterns.map((p) => `<li>${esc(p.text)}</li>`).join('') + '</ul>';
+  html += `<details><summary>${esc(t('Every move'))}</summary><table class="moves"><tr><th>${esc(t('When'))}</th><th>${esc(t('You played'))}</th><th></th><th>${esc(t('Loss'))}</th><th>${esc(t('Best'))}</th></tr>` +
+    report.decisions.map((d) => `<tr><td>${esc(where(d))}</td><td>${esc(d.played.text)}</td><td>${labelChip(d.label)}</td>` +
+      `<td class="num">${d.loss ? '−' + fmtNum(d.loss, 1) + ' ± ' + fmtNum(d.se, 1) : ''}</td><td>${d.label === 'best' ? '' : esc(d.best.text)}</td></tr>`).join('') +
+    '</table></details>';
+  $('analysis-body').innerHTML = html;
+}
+
+// ---------------------------------------------------------------- saved games and the rating
+
+function sparkline(history) {
+  if (history.length < 2) return '';
+  const w = 240, h = 50;
+  const values = history.map((p) => p.rating);
+  const lo = Math.min(...values), hi = Math.max(...values), span = Math.max(hi - lo, 1);
+  const pts = values.map((v, i) => `${(w * i / (values.length - 1)).toFixed(1)},${(h - 4 - (h - 8) * (v - lo) / span).toFixed(1)}`).join(' ');
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><polyline points="${pts}" fill="none" stroke="#2b2b2b" stroke-width="2"/></svg>`;
+}
+
+function gameSummary(g) {
+  const players = g.players.map((p) => esc(p.name) + (p.elo ? ` <span class="muted">(${p.elo})</span>` : '')).join(', ');
+  let outcome;
+  if (!g.finished) outcome = g.progress ? t('Round {n} of {rounds}', {n: g.progress.round, rounds: g.progress.rounds}) : t('Not finished');
+  else if (g.players.length === 1) outcome = t('{total} points: {words}', {total: g.result.totals[0], words: g.result.solo ? g.result.solo.words : ''});
+  else outcome = t('{rank} of {n} with {total}', {rank: ordinal(g.result.ranks[g.human]), n: g.players.length, total: g.result.totals[g.human]});
+  const rating = g.rating ? ` · ${t('rating {before} → {after}', g.rating)}` : (g.hints ? ` · ${t('coached')}` : '');
+  return `<div>${players}</div><div><b>${esc(outcome)}</b><span class="muted">${esc(rating)}</span> ${g.achievements.length ? '🏅'.repeat(Math.min(g.achievements.length, 5)) : ''}</div>`;
+}
+
+async function openGames() {
+  $('games').classList.add('open');
+  $('games-body').innerHTML = esc(t('Loading…'));
+  try {
+    const data = await api('/api/games');
+    if (!data.saving) { $('games-body').innerHTML = `<div class="muted">${esc(t('Games are not saved (the server runs without saving).'))}</div>`; return; }
+    const r = data.rating;
+    let html = `<div class="rating-card"><div><div class="muted">${esc(t('Your Elo rating'))}</div><div class="big">${r.current}</div>` +
+      `<div class="muted" style="font-size:12px">${esc(t('{n} rated games (tables without hints)', {n: r.games}))}</div></div>${sparkline(r.history)}</div>`;
+    if (!data.games.length) html += `<div class="muted">${esc(t('No games yet.'))}</div>`;
+    for (const g of data.games) {
+      html += `<div class="game-row${g.current ? ' current' : ''}" data-id="${esc(g.id)}"><div class="when">${esc(fmtDate(g.created))}</div><div>${gameSummary(g)}</div>` +
+        `<div class="actions"><button class="small" data-do="open">${esc(g.finished ? t('Show') : t('Continue'))}</button>` +
+        `<button class="small" data-do="record">${esc(t('Record ↓'))}</button><button class="small danger" data-do="delete">${esc(t('Delete'))}</button></div></div>`;
+    }
+    $('games-body').innerHTML = html;
+  } catch (err) {
+    $('games-body').textContent = err.message;
+  }
+}
+
+$('games-body').addEventListener('click', async (event) => {
+  const button = event.target.closest('button[data-do]');
+  if (!button) return;
+  const id = button.closest('.game-row').dataset.id;
+  if (button.dataset.do === 'record') { window.location.href = withLang('/api/games/record?id=' + encodeURIComponent(id)); return; }
+  if (button.dataset.do === 'delete') {
+    if (!button.dataset.armed) { button.dataset.armed = '1'; button.textContent = t('Really delete?'); return; }
+    try { await api('/api/games/delete', {id}); } catch (err) { toast(err.message); }
+    if (state && state.id === id) { state = null; $('log').innerHTML = ''; }
+    openGames();
+    return;
+  }
+  try {
+    const data = await api('/api/games/open', {id});
+    $('games').classList.remove('open');
+    $('result').classList.remove('open');
+    $('log').innerHTML = '';
+    state = data.state;
+    advice = null;
+    render();
+    if (state.done) showResult();
+  } catch (err) {
+    toast(err.message);
+  }
+});
+
+async function openAchievements() {
+  $('achievements').classList.add('open');
+  $('ach-body').innerHTML = esc(t('Loading…'));
+  try {
+    const data = await api('/api/achievements');
+    const earned = data.achievements.filter((a) => a.earned).length;
+    let html = `<div>${esc(t('{earned} of {total} earned · {score} points', {earned, total: data.achievements.length, score: data.score}))}</div>` +
+      `<div class="muted" style="font-size:12px">${esc(t('Every finished game counts, except coached ones.'))}</div>`;
+    for (const group of Object.keys(GROUP_NAMES)) {
+      const items = data.achievements.filter((a) => a.group === group);
+      if (!items.length) continue;
+      html += `<h3>${esc(t(GROUP_NAMES[group]))}</h3><div class="ach-grid">` + items.map((a) => {
+        const bar = a.goal ? `<div class="bar"><div style="width:${Math.round(100 * a.progress / a.goal)}%"></div></div><div class="muted">${a.progress} / ${a.goal}</div>` : '';
+        const when = a.earned ? `<div class="muted">${esc(fmtDate(a.earned.at))}</div>` : (a.count === undefined ? '' : '');
+        return `<div class="ach tier-${a.tier}${a.earned ? '' : ' locked'}"><div class="icon">${a.icon}</div><div class="name">${esc(a.name)} <span class="muted" style="font-weight:400;font-size:11px">${esc(t(TIER_NAMES[a.tier]))} · ${a.points}</span></div><div>${esc(a.description)}</div><div>${when}${bar}</div></div>`;
+      }).join('') + '</div>';
+    }
+    $('ach-body').innerHTML = html;
+  } catch (err) {
+    $('ach-body').textContent = err.message;
+  }
 }
 
 // ---------------------------------------------------------------- the menu
 
 function seatSelect(value) {
-  const choices = [['human', 'You']].concat(options.agents.map((a) => [a.id, a.id]));
+  const choices = [['human', t('You')]].concat(options.agents.map((a) => [a.id, `${a.id} (${a.elo})`]));
   return '<select>' + choices.map(([id, label]) => `<option value="${id}"${id === value ? ' selected' : ''}>${esc(label)}</option>`).join('') + '</select>';
 }
 
@@ -505,7 +887,7 @@ function renderSeats(seats) {
   el.innerHTML = '';
   seats.forEach((seat, i) => {
     const row = document.createElement('div');
-    row.innerHTML = `<div class="seat-row"><span>Seat ${i + 1}</span>${seatSelect(seat)}</div><div class="agent-note"></div>`;
+    row.innerHTML = `<div class="seat-row"><span>${esc(t('Seat {n}', {n: i + 1}))}</span>${seatSelect(seat)}</div><div class="agent-note"></div>`;
     const select = row.querySelector('select');
     const note = row.querySelector('.agent-note');
     const describe = () => {
@@ -521,13 +903,13 @@ function renderSeats(seats) {
 function menuSeats() { return [...$('seats').querySelectorAll('select')].map((s) => s.value); }
 
 function openMenu() {
-  const saved = JSON.parse(localStorage.getItem('clever-config') || 'null') || options.default;
+  const saved = store.get('clever-config', null) || options.default;
   const players = $('players');
   players.innerHTML = '';
   for (let n = options.min_players; n <= options.max_players; n++) {
-    players.insertAdjacentHTML('beforeend', `<option value="${n}"${n === saved.seats.length ? ' selected' : ''}>${n === 1 ? '1 (solo)' : n}</option>`);
+    players.insertAdjacentHTML('beforeend', `<option value="${n}"${n === saved.seats.length ? ' selected' : ''}>${n === 1 ? esc(t('1 (solo)')) : n}</option>`);
   }
-  renderSeats(saved.seats);
+  renderSeats(saved.seats.filter((s) => s === 'human' || options.agents.some((a) => a.id === s)));
   $('seed').value = '';
   $('menu-cancel').style.display = state ? '' : 'none';
   $('menu').classList.add('open');
@@ -543,12 +925,12 @@ $('players').addEventListener('change', () => {
 
 $('menu-start').addEventListener('click', async () => {
   const seats = menuSeats();
-  if (seats.filter((s) => s === 'human').length !== 1) { toast('Choose "You" for exactly one seat.'); return; }
+  if (seats.filter((s) => s === 'human').length !== 1) { toast(t('Choose "You" for exactly one seat.')); return; }
   const seed = $('seed').value.trim();
   const config = {seats, seed: seed === '' ? null : Number(seed), sheet: options.default.sheet};
   try {
     const data = await api('/api/new', config);
-    localStorage.setItem('clever-config', JSON.stringify({seats, sheet: config.sheet}));
+    store.set('clever-config', {seats, sheet: config.sheet});
     $('menu').classList.remove('open');
     $('result').classList.remove('open');
     $('log').innerHTML = '';
@@ -560,15 +942,44 @@ $('menu-start').addEventListener('click', async () => {
 
 $('menu-cancel').addEventListener('click', () => $('menu').classList.remove('open'));
 $('new-btn').addEventListener('click', openMenu);
+$('games-btn').addEventListener('click', openGames);
+$('games-close').addEventListener('click', () => $('games').classList.remove('open'));
+$('ach-btn').addEventListener('click', openAchievements);
+$('ach-close').addEventListener('click', () => $('achievements').classList.remove('open'));
 $('result-new').addEventListener('click', () => { $('result').classList.remove('open'); openMenu(); });
 $('result-close').addEventListener('click', () => $('result').classList.remove('open'));
-const download = () => { if (state) window.location.href = '/api/record'; };
+$('result-analyse').addEventListener('click', openAnalysis);
+$('analysis-close').addEventListener('click', () => { clearInterval(polling); $('analysis').classList.remove('open'); });
+const download = () => { if (state) window.location.href = withLang('/api/record'); };
 $('record-btn').addEventListener('click', download);
 $('result-record').addEventListener('click', download);
 
+async function loadOptions() {
+  options = await api('/api/options');
+  const select = $('lang');
+  select.innerHTML = Object.entries(options.languages).map(([code, name]) => `<option value="${code}"${code === lang ? ' selected' : ''}>${esc(name)}</option>`).join('');
+  select.classList.toggle('hidden', Object.keys(options.languages).length < 2);
+  $('games-btn').classList.toggle('hidden', !options.saving);
+}
+
+$('lang').addEventListener('change', async (event) => {
+  await loadLanguage(event.target.value);
+  await loadOptions();
+  if (state) {
+    const data = await api('/api/state');
+    state = data.state;
+    render();
+    if ($('result').classList.contains('open')) showResult();
+  }
+  if ($('analysis').classList.contains('open')) showAnalysis();
+});
+
 (async function start() {
   try {
-    options = await api('/api/options');
+    const browser = (navigator.language || 'en').slice(0, 2).toLowerCase();
+    await loadLanguage(new URLSearchParams(location.search).get('lang') || store.get('clever-lang', null) || browser);
+    await loadOptions();
+    if (!(lang in options.languages)) { await loadLanguage('en'); await loadOptions(); }
     const data = await api('/api/state');
     if (data.state) {
       state = data.state;
@@ -579,7 +990,7 @@ $('result-record').addEventListener('click', download);
       openMenu();
     }
   } catch (err) {
-    toast('The server does not answer: ' + err.message);
+    toast(t('The server does not answer: {error}', {error: err.message}));
   }
 })();
 </script>

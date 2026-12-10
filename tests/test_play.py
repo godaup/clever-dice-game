@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import random
 import threading
+import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -19,8 +21,10 @@ from clever.engine import Game, GameRecord
 from clever.engine.events import ENTER, FOX, Event, describe
 from clever.play.server import make_server
 from clever.play.session import ConfigError, GameConfig, HumanSession, menu_options, solo_rating
-from clever.play.svg import bonus_text, sheet_svg
+from clever.play.svg import sheet_svg
+from clever.play.words import bonus_text
 from clever.sheets import load_sheet, parse_bonus
+from clever.storage import Store
 
 SVG = '{http://www.w3.org/2000/svg}'
 
@@ -228,14 +232,23 @@ def test_agents_missing_a_requirement_are_not_offered(monkeypatch: pytest.Monkey
 # ---------------------------------------------------------------- the server
 
 
-@pytest.fixture()
-def server() -> Iterator[str]:
-    httpd = make_server(port=0)
+def _serve(store: Store | None) -> Iterator[str]:
+    httpd = make_server(port=0, store=store, policy='greedy', samples=3, processes=1)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     yield f'http://127.0.0.1:{httpd.server_address[1]}'
     httpd.shutdown()
     httpd.server_close()
+
+
+@pytest.fixture()
+def server() -> Iterator[str]:
+    yield from _serve(None)
+
+
+@pytest.fixture()
+def saving(tmp_path: Path) -> Iterator[str]:
+    yield from _serve(Store(tmp_path))
 
 
 def _get(url: str) -> tuple[int, bytes, str]:
@@ -292,3 +305,95 @@ def test_server_refuses_foreign_and_bad_requests(server: str) -> None:
     assert _get(server + '/nothing')[0] == 404
     assert _post(server + '/api/new', {'seats': ['human'], 'seed': 1})[0] == 200
     assert _post(server + '/api/act', {'index': 999})[0] == 400
+
+
+def _play_out(server: str, data: dict[str, Any]) -> dict[str, Any]:
+    while not data['state']['done']:
+        status, data = _post(server + '/api/act', {'index': 0})
+        assert status == 200
+    return data['state']
+
+
+def test_server_speaks_german(server: str) -> None:
+    options = json.loads(_get(server + '/api/options?lang=de')[1])
+    assert options['languages']['de'] == 'Deutsch' and not options['saving']
+    assert options['agents'][0]['elo'] > 0 and options['agents'][0]['description'] != ''
+    assert json.loads(_get(server + '/api/locale?lang=de')[1])['New game'] == 'Neues Spiel'
+    assert json.loads(_get(server + '/api/locale?lang=xx')[1]) == {}
+    status, data = _post(server + '/api/new?lang=de', {'seats': ['human'], 'seed': 2})
+    assert data['state']['sheet']['area_names']['purple'] == 'Lila'
+    assert 'Gelb' in _get(server + '/api/state?lang=de')[1].decode()
+    assert _post(server + '/api/analyse', {})[0] == 400  # not finished yet
+    assert _get(server + '/api/games')[0] == 200 and json.loads(_get(server + '/api/games')[1])['games'] == []
+    assert _post(server + '/api/games/open', {'id': 'x'})[0] == 400  # nothing is saved
+
+
+def test_the_coach_gives_hints_and_counts_them(saving: str) -> None:
+    _, data = _post(saving + '/api/new', {'seats': ['human', 'greedy'], 'seed': 3})
+    status, hint = _post(saving + '/api/hint?lang=de', {})
+    assert status == 200 and 2 <= len(hint['hint']) <= 4 and hint['hint'][0]['loss'] == 0
+    legal = data['state']['actions']
+    assert all(0 <= h['index'] < len(legal) for h in hint['hint']) and isinstance(hint['hint'][0]['text'], str)
+    again = _post(saving + '/api/hint', {})[1]
+    assert [h['index'] for h in again['hint']] == [h['index'] for h in hint['hint']]  # cached for this decision
+    state = json.loads(_get(saving + '/api/state')[1])['state']
+    assert state['hints'] == 1  # one decision asked about, however often
+    _, data = _post(saving + '/api/act', {'index': hint['hint'][0]['index']})
+    final = _play_out(saving, data)
+    games = json.loads(_get(saving + '/api/games')[1])
+    assert games['games'][0]['hints'] == 1 and 'rating' not in games['games'][0]  # coached games are not rated
+    assert games['rating']['current'] == 1500 and games['rating']['games'] == 0
+    assert final['result'] is not None and _post(saving + '/api/hint', {})[0] == 400
+
+
+def test_saved_games_rating_and_achievements(saving: str) -> None:
+    _, data = _post(saving + '/api/new', {'seats': ['human', 'random'], 'seed': 21})
+    for _ in range(4):
+        _, data = _post(saving + '/api/act', {'index': 0})
+    unfinished = data['state']
+    _post(saving + '/api/new', {'seats': ['human'], 'seed': 5})  # something else in between
+    games = json.loads(_get(saving + '/api/games')[1])['games']
+    assert [g['id'] for g in games][1] == unfinished['id'] and games[1]['progress']['round'] >= 1
+    assert games[0]['current'] and not games[1]['current'] and 'record' not in games[0]
+    assert games[1]['players'][1]['elo'] == 1000 and games[1]['players'][0]['elo'] is None
+    status, data = _post(saving + '/api/games/open', {'id': unfinished['id']})
+    assert status == 200 and data['state']['decision'] == unfinished['decision']
+    assert data['state']['sheets'] == unfinished['sheets'] and data['state']['dice'] == unfinished['dice']
+    final = _play_out(saving, data)
+    games = json.loads(_get(saving + '/api/games')[1])
+    played = next(g for g in games['games'] if g['id'] == unfinished['id'])
+    won = final['result']['ranks'][final['human']] == 1
+    assert played['finished'] and played['rating']['before'] == 1500 and games['rating']['games'] == 1
+    assert (played['rating']['after'] > 1500) == won and games['rating']['history'][0]['id'] == played['id']
+    assert ('table-win' in played['achievements']) == won
+    record = GameRecord.from_json(_get(saving + '/api/games/record?id=' + played['id'])[1].decode())
+    assert [s.total for s in record.replay().scores()] == final['result']['totals']
+    entries = json.loads(_get(saving + '/api/achievements?lang=de')[1])
+    by_id = {e['id']: e for e in entries['achievements']}
+    assert entries['games'] == 1 and by_id['games-10']['progress'] == 1 and by_id['solo-first']['name'] == 'Erster Wurf'
+    assert (by_id['table-win']['earned'] is not None) == won
+
+    assert _post(saving + '/api/games/delete', {'id': played['id']})[1] == {'deleted': played['id']}
+    assert json.loads(_get(saving + '/api/state')[1]) == {'state': None}  # it was the current game
+    assert _post(saving + '/api/games/delete', {'id': played['id']})[0] == 400
+    assert _post(saving + '/api/games/open', {'id': '../x'})[0] == 400
+    assert _get(saving + '/api/games/record?id=nothing')[0] == 404
+
+
+def test_the_analysis_runs_in_the_background_and_is_saved(saving: str) -> None:
+    _, data = _post(saving + '/api/new', {'seats': ['human', 'greedy'], 'seed': 8})
+    _play_out(saving, data)
+    assert json.loads(_get(saving + '/api/analysis')[1])['status'] == 'idle'
+    assert _post(saving + '/api/analyse', {})[1]['status'] in ('running', 'done')
+    deadline = time.monotonic() + 60
+    while (state := json.loads(_get(saving + '/api/analysis?lang=de')[1]))['status'] == 'running':
+        assert time.monotonic() < deadline
+        time.sleep(0.1)
+    assert state['status'] == 'done' and state['report']['policy'] == 'greedy'
+    assert state['report']['decisions'][0]['label_text'] and isinstance(state['report']['patterns'][0]['text'], str)
+    assert _post(saving + '/api/analyse', {})[1] == {'status': 'done'}  # not run twice
+    game_id = json.loads(_get(saving + '/api/state')[1])['state']['id']
+    _post(saving + '/api/new', {'seats': ['human'], 'seed': 1})
+    assert json.loads(_get(saving + '/api/analysis')[1])['status'] == 'idle'
+    _post(saving + '/api/games/open', {'id': game_id})
+    assert json.loads(_get(saving + '/api/analysis')[1])['status'] == 'done'  # kept with the saved game

@@ -1,3 +1,6 @@
+from typing import Any
+
+import pytest
 from click.testing import CliRunner
 
 from clever import __version__
@@ -84,3 +87,11 @@ def test_gui_help() -> None:
     result = CliRunner().invoke(main, ['gui', '--help'])
     assert result.exit_code == 0, result.output
     assert '--port' in result.output and '--no-browser' in result.output
+
+
+def test_gui_passes_its_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr('clever.play.server.serve', lambda **kwargs: calls.append(kwargs))
+    result = CliRunner().invoke(main, ['gui', '--port', '9000', '--no-browser', '--no-save'])
+    assert result.exit_code == 0, result.output
+    assert calls == [{'port': 9000, 'open_browser': False, 'save': False}]

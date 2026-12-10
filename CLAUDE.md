@@ -9,10 +9,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 It is the sibling of the `wonders` project (`../wonders`, a 7 Wonders-style engine) and follows its
 tooling, layering and conventions; when in doubt, look at how `wonders` does it.
 
-**Status:** phases 1–5 of `ROADMAP.md` are done: the base game engine for 1–4 players and
+**Status:** phases 1–6 of `ROADMAP.md` are done: the base game engine for 1–4 players and
 solo, records and replay, positions and forks, the agents (random, greedy and archetypes,
 heuristic, lookahead), the benchmark, the CLI, play in the browser (`clever gui`), the training
-environments, and the learned agent (`clever.ml`, the bundled network `neural` and `neural-search`).
+environments, the learned agent (`clever.ml`, the bundled network `neural` and `neural-search`), and
+the full play experience (move analysis and coach, saved games, Elo, achievements, German).
 The specification lives in `docs/`:
 
 * `docs/rules/ganz-schoen-clever.md`: the rules and the complete score sheet layout (the source
@@ -41,14 +42,16 @@ The `makefile` is the task runner (activate the venv first):
 
 `tox` mirrors CI (py311–py314 plus format-check, lint, build). CI installs the package (not
 editable), so an untracked file fails there: check `git status` for new files. JSON sheet data,
-the page's static files and the bundled network must be listed under
+the translation catalogs, the page's static files and the bundled network must be listed under
 `[tool.setuptools.package-data]`. The `ml` CI job runs `tests/test_ml.py` on CPU-only torch; the
 main matrix skips it.
 
 The console entry point `clever` maps to `clever.cli:main`, a Click group: `clever play` (one game
 between agents, transcript + sheets + scores, `-r` saves the record), `clever replay <record.json>`,
-`clever sheet`, `clever agents`, `clever bench` (`--solo`, `-p` processes), `clever gui` (the browser
-page on 127.0.0.1:8766), `clever train collect | imitate | ppo` (needs PyTorch: the `[ml]` extra).
+`clever analyse <record.json>` (rate a seat's moves), `clever sheet`, `clever agents`, `clever bench`
+(`--solo`, `-p` processes), `clever gui` (the browser page on 127.0.0.1:8766; games saved under
+`$CLEVER_HOME`, default `~/.clever`, unless `--no-save`), `clever train collect | imitate | ppo` (needs
+PyTorch: the `[ml]` extra).
 Agents are named by registry name or `neural:<checkpoint.pt>` / `neural-search:<checkpoint.pt>`
 (`resolve_agent`). Training runs belong in `runs/` (ignored); `docs/training.md` is the recipe of the
 bundled network.
@@ -60,7 +63,7 @@ bundled network.
   strings in the JSON (`"fox"`, `"reroll"`, `"X:blue"`, `"4:orange"`, `"X:yellow|blue|green"`, a list =
   choice). **Content is data:** a new sheet is a JSON file.
 - `clever/areas/`: area kinds with uniform hooks (`accepts`, `die_value`, `entries(state, value)`,
-  `apply(state, field, value) -> bonuses`, `score`, `render`, `field_label`, `layout`: how it is
+  `apply(state, field, value) -> bonuses`, `score`, `render`, `field_message`, `layout`: how it is
   printed, as `Slot`s on a cell grid, for the SVG, and `features` / `feature_size`: its state for a
   network), registered in `AREA_KINDS` (`grid`, `track`).
   Areas hold no player state; a player's area state is a `list[int]` (`EMPTY` 0, `CROSS` -1, else the
@@ -91,10 +94,19 @@ bundled network.
   `SoloEnv`, rewards `score` / `margin` / `win` / `dense`; `vector.py`: `SyncVectorEnv` /
   `SubprocVectorEnv` (auto-reset, per-env seeds, `compact` arrays), `SingleAgentEnvFactory`.
   `clever/_mp.py`: the start method (forkserver once torch is loaded) and single-threaded workers.
-- `clever/play/`: `session.py` (`HumanSession`: agents play until the human decides; `state()` is the
-  page's JSON view, events since the human's last move included; `record()`), `svg.py` (sheets drawn
-  from the areas' layouts, fields tagged `data-area` / `data-field`), `server.py` (stdlib, one game,
-  moves only from local JSON requests), `static/index.html` (vanilla JS, no build step).
+- `clever/i18n/`: imports nothing from the package. Text built from parts is a **message**
+  (`msg(template, context, **args)`, `join`, `alternatives`), rendered by a `Translator(lang)` at the
+  end; `de.json` maps the English template (`"text|context"` where one word needs two translations)
+  to German, missing keys stay English.
+- `clever/play/`: `session.py` (`HumanSession`: agents play until the human decides; `state(t)` is the
+  page's JSON view, events since the human's last move included; `record()`; `saved()` / `restore()`),
+  `words.py` (moves, bonuses, events as messages), `svg.py` (sheets drawn from the areas' layouts,
+  fields tagged `data-area` / `data-field`), `analysis.py` (`rate`: candidates played out on forks
+  over `KeyedDice`, common rolls keyed by their place in the game; `analyse` a record, `advise` the
+  coach), `rating.py` (`AGENT_ELO`, fitted with `python -m clever.play.rating`), `achievements.py`,
+  `server.py` (stdlib, one game, moves only from local JSON requests, `?lang=` on every route),
+  `static/index.html` (vanilla JS, no build step). `clever/storage.py`: one JSON file per game under
+  `$CLEVER_HOME/games/`; ratings and achievements are derived from the saved games, never stored.
 - `clever/render.py`: text sheets and score tables (CLI).
 - `clever/ml/` (the only package importing torch; the registry names its agents by import path,
   `AgentSpec(..., 'clever.ml.agent:NeuralAgent', requires=('torch',))`, built lazily): `model.py`
@@ -118,6 +130,10 @@ Invariants to keep:
   give the same vector (`tests/test_env.py`). A change to a sheet's fields or the action space makes
   `check_fit` refuse the bundled network: retrain it (`docs/training.md`) and keep its metadata free
   of local paths.
+- Everything a player reads is translated (`tests/test_i18n.py` fails on a German text missing or
+  unused): build text as messages (`msg`), never format English and translate afterwards; add new
+  texts to `clever/i18n/de.json`; the page's texts go through `t()`. Changing `AGENT_ELO`, achievement
+  thresholds or the saved-game format affects players' existing saves (`storage.SCHEMA`).
 - `CompiledSheet` (areas, die routes, interned actions) is cached per sheet **object**
   (`compile_sheet`), because `Sheet` equality ignores area parameters.
 - **Forks** (`tests/test_fork.py`): everything a turn needs to resume must be in the `Snapshot`

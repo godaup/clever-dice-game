@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+* **The full play experience** (phase 6). *Analyse my moves* after a game, and `clever analyse
+  <record>`: every decision of a seat is played out to the end next to the best few alternatives, on
+  common random rolls keyed by their place in the game (`clever.play.analysis`), and rated by its
+  expected loss in final points (solo) or margin, labelled from *best* to *blunder*, with reasons,
+  key moments and patterns. A **coach** (*Hint*) rates the open decision the same way.
+* **Saved games** (`clever.storage`, `$CLEVER_HOME`, default `~/.clever`): every browser game is saved
+  after each move, can be continued, shown again with its analysis, downloaded or deleted;
+  `clever gui --no-save` keeps nothing. `HumanSession.saved` / `restore`.
+* **Elo ratings** (`clever.play.rating`): fixed ratings for the agents, fitted to 20,000 simulated
+  games, and the player's rating from their table games (solo and coached games are not rated).
+  **Achievements** (`clever.play.achievements`): 30 in four tiers, derived from the saved games.
+* **German** (`clever.i18n`, `de.json`) for the page, the sheets, the game log, the agents'
+  descriptions, the analysis and the achievements. Texts built from parts are messages, rendered in
+  the reader's language at the end. Areas name their fields with `field_message` (`field_label` is
+  its English text); sheet notes are messages (`Slot.message`).
+* `NeuralAgent.act_batch`: the most likely action of many games in one forward pass (rollouts,
+  `neural-search`).
 * **The learned agent** (phase 5, `clever.ml`, the optional `[ml]` extra with PyTorch): a policy/value
   network (MLP 3 × 512 over `flat-v1`, masked policy, value of the rest of the `dense` return) with
   checkpoints that carry their variant and are checked against it; `neural` (the bundled

@@ -120,7 +120,7 @@ class SearchAgent(NeuralAgent):
         open_ = [r for r in rollouts if not self._settle(r, seat)]
         while open_:
             requests = [(r, s) for r in open_ for s in r.decision.seats]  # type: ignore[union-attr]
-            moves = self._act(space, encoder, [(r.game, s) for r, s in requests])
+            moves = self.act_batch([(r.game, s) for r, s in requests])
             answers: dict[int, dict[int, Action]] = {}
             for (r, s), move in zip(requests, moves, strict=True):
                 answers.setdefault(id(r), {})[s] = move
@@ -148,14 +148,6 @@ class SearchAgent(NeuralAgent):
             return False
         r.value = margin(game, seat)
         return True
-
-    def _act(self, space: ActionSpace, encoder: FlatEncoder, requests: Sequence[tuple[Game, int]]) -> list[Action]:
-        """The network's most likely action for each (game, seat), in one batch."""
-        x = torch.tensor([encoder.encode(game, seat) for game, seat in requests], device=self.device)
-        mask = torch.tensor([space.mask(game.legal[seat]) for game, seat in requests], device=self.device)
-        with torch.inference_mode():
-            logits, _ = self.model(x, mask)
-        return [space.actions[i] for i in logits.argmax(dim=1).tolist()]
 
     def _values(self, space: ActionSpace, encoder: FlatEncoder, games: Sequence[Game], seat: int) -> list[float]:
         """The network's value of each game for ``seat`` (deciding there), in points."""

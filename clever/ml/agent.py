@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import os
 import random
+from collections.abc import Sequence
 from functools import lru_cache
 from typing import Any
 
 import torch
 
 from clever.agents import Agent
-from clever.engine import Action, Observation
+from clever.engine import Action, Game, Observation
 from clever.env import ActionSpace, FlatEncoder, build_encoder
 from clever.ml.model import VALUE_SCALE, PolicyValueNet, check_fit, load_checkpoint, pretrained_path
 
@@ -75,15 +76,27 @@ class NeuralAgent(Agent):
     def reset(self, seed: int | None = None) -> None:
         self.rng.seed(seed)
 
-    def _prepare(self, obs: Observation) -> tuple[ActionSpace, FlatEncoder]:
-        if self._sheet_id != obs.sheet.id:
-            if obs.sheet.id != self.meta['sheet']:
-                raise ValueError(f"this network plays {self.meta['sheet']!r}, not {obs.sheet.id!r}")
-            self._space = ActionSpace(obs.sheet)
-            self._encoder = build_encoder(self.meta['encoder'], obs.sheet)
-            self._sheet_id = obs.sheet.id
+    def _prepare(self, obs: Observation | Game) -> tuple[ActionSpace, FlatEncoder]:
+        sheet = obs.sheet
+        if self._sheet_id != sheet.id:
+            if sheet.id != self.meta['sheet']:
+                raise ValueError(f"this network plays {self.meta['sheet']!r}, not {sheet.id!r}")
+            self._space = ActionSpace(sheet)
+            self._encoder = build_encoder(self.meta['encoder'], sheet)
+            self._sheet_id = sheet.id
         assert self._space is not None and self._encoder is not None
         return self._space, self._encoder
+
+    def act_batch(self, requests: Sequence[tuple[Game, int]]) -> list[Action]:
+        """The most likely action of each ``(game, seat)`` deciding there, in one forward pass."""
+        if not requests:
+            return []
+        space, encoder = self._prepare(requests[0][0])
+        x = torch.tensor([encoder.encode(game, seat) for game, seat in requests], device=self.device)
+        mask = torch.tensor([space.mask(game.legal[seat]) for game, seat in requests], device=self.device)
+        with torch.inference_mode():
+            logits, _ = self.model(x, mask)
+        return [space.actions[i] for i in logits.argmax(dim=1).tolist()]
 
     def evaluate(self, obs: Observation) -> tuple[torch.Tensor, float]:
         """The masked policy logits (``[n_actions]``, on the CPU) and the value in points."""

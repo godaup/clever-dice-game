@@ -2,28 +2,37 @@
 
 :class:`HumanSession` holds a :class:`~clever.engine.Game` that keeps its events. The agent seats play
 until the human must decide (in the passive turn the human and the agents decide at once), and
-:meth:`HumanSession.state` returns a JSON-ready view for the page: the sheets as SVG, the dice, the
-legal actions in words, and the events since the human's last move, so the page can replay what the
-agents did and how a bonus chain resolved, step by step. Nothing in this game is hidden, so the
-view is the whole table.
+:meth:`HumanSession.state` returns a JSON-ready view for the page, in the player's language: the
+sheets as SVG, the dice, the legal actions in words, and the events since the human's last move, so
+the page can replay what the agents did and how a bonus chain resolved, step by step. Nothing in
+this game is hidden, so the view is the whole table.
 
 Every decision is kept, so :meth:`HumanSession.record` is a :class:`~clever.engine.GameRecord` that
-``clever replay`` checks.
+``clever replay`` checks, and :meth:`HumanSession.saved` / :meth:`HumanSession.restore` save a game
+and pick it up again (:mod:`clever.storage`): the same seed and the recorded decisions rebuild it.
+The agents are not asked again for their recorded moves (that would take seconds for the searching
+ones), so an agent that draws random numbers may continue differently than it would have without
+the break; a restored game still goes on the same way every time it is restored.
 """
 
 from __future__ import annotations
 
 import random
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from clever.agents import AGENTS, Agent, build_agent
-from clever.engine import Action, ActionKind, Game, GameRecord, Observation, SheetView
-from clever.engine.events import describe
-from clever.play.svg import COLORS, action_name, bonus_text, color, sheet_svg
+from clever.areas import EMPTY
+from clever.engine import Action, Game, GameRecord, IllegalAction, Observation, SheetView
+from clever.i18n import ENGLISH, Message, Translator, msg
+from clever.play.svg import COLORS, color, sheet_svg
+from clever.play.words import bonus_message, event_message, move_message
 from clever.sheets import bundled_sheets, load_sheet
+from clever.storage import new_id, now
 
 HUMAN = 'human'
+YOU = 'You'
 MIN_PLAYERS, MAX_PLAYERS = 1, 4
 DEFAULT_SHEET = 'ganz_schoen_clever'
 DEFAULT_SEATS = (HUMAN, 'heuristic')
@@ -46,18 +55,25 @@ class ConfigError(ValueError):
     """A game the menu cannot start, or a move the game cannot take."""
 
 
-def solo_rating(total: int) -> dict[str, Any]:
+def _band(low: int, high: int | None) -> Message:
+    if high is None:
+        return msg('over {n}', n=low - 1)
+    if low == 0:
+        return msg('under {n}', n=high + 1)
+    return msg('{low}–{high}', low=low, high=high)
+
+
+def solo_rating(total: int, t: Translator = ENGLISH) -> dict[str, Any]:
     """Where a solo total lands on the scale: its band (``200–219``), words and level (0 = the top)."""
     for level, (low, high, words) in enumerate(SOLO_SCALE):
         if total >= low:
-            band = f'over {low - 1}' if high is None else (f'under {high + 1}' if low == 0 else f'{low}–{high}')
-            return {'band': band, 'words': words, 'level': level}
+            return {'band': t.render(_band(low, high)), 'words': t(words), 'level': level}
     raise ValueError(f'negative total {total}')  # pragma: no cover - totals are never negative
 
 
-def scale() -> list[dict[str, Any]]:
+def scale(t: Translator = ENGLISH) -> list[dict[str, Any]]:
     """The solo scale, top band first."""
-    return [solo_rating(low) for low, _, _ in SOLO_SCALE]
+    return [solo_rating(low, t) for low, _, _ in SOLO_SCALE]
 
 
 @dataclass
@@ -92,23 +108,40 @@ def offered_agents() -> list[str]:
     return [name for name, spec in AGENTS.items() if spec.available]
 
 
-def menu_options() -> dict[str, Any]:
+def menu_options(t: Translator = ENGLISH) -> dict[str, Any]:
     """What the new-game menu offers."""
     return {
-        'agents': [{'id': name, 'description': AGENTS[name].description} for name in offered_agents()],
+        'agents': [{'id': name, 'description': t(AGENTS[name].description)} for name in offered_agents()],
         'sheets': bundled_sheets(),
         'default': GameConfig().to_dict(),
         'min_players': MIN_PLAYERS,
         'max_players': MAX_PLAYERS,
-        'scale': scale(),
+        'scale': scale(t),
         'colors': {name: list(c) for name, c in COLORS.items()},
     }
 
 
-class HumanSession:
-    """A game with exactly one human seat; the other seats are agents."""
+def _filled(state: Sequence[int]) -> int:
+    return sum(1 for value in state if value != EMPTY)
 
-    def __init__(self, config: GameConfig) -> None:
+
+class HumanSession:
+    """A game with exactly one human seat; the other seats are agents.
+
+    Args:
+        config: the menu's choices.
+        game_id: the id of a saved game (a new one by default).
+        decisions: decisions to replay first (a saved game's record).
+        hints: coach hints taken so far.
+    """
+
+    def __init__(
+        self,
+        config: GameConfig,
+        game_id: str | None = None,
+        decisions: Sequence[dict[int, Action]] = (),
+        hints: int = 0,
+    ) -> None:
         seats = config.seats
         if not MIN_PLAYERS <= len(seats) <= MAX_PLAYERS:
             raise ConfigError(f'{MIN_PLAYERS} to {MAX_PLAYERS} players, not {len(seats)}')
@@ -121,6 +154,10 @@ class HumanSession:
         if config.sheet not in bundled_sheets():
             raise ConfigError(f'unknown sheet {config.sheet!r}')
         self.config = config
+        self.id = game_id or new_id()
+        self.created = now()
+        self.finished_at: str | None = None
+        self.hints = hints
         self.seed = config.seed if config.seed is not None else random.randrange(2**31)
         self.human = seats.index(HUMAN)
         self.sheet = load_sheet(config.sheet)
@@ -134,14 +171,20 @@ class HumanSession:
         self.decisions: list[dict[int, Action]] = []
         self.mark = 0  # the events from here on happened since the human's last move
         self.game.start()
+        for step in decisions:
+            self._replay(step)
         self._advance()
 
     def _name(self, seat: int) -> str:
         if seat == self.human:
-            return 'You'
+            return YOU
         name = self.config.seats[seat]
         twins = self.config.seats.count(name) > 1
         return f'{name} {seat + 1}' if twins else name
+
+    def display_names(self, t: Translator = ENGLISH) -> list[str]:
+        """The players' names as the page shows them (``You`` translated)."""
+        return [t(YOU) if seat == self.human else name for seat, name in enumerate(self.names)]
 
     # -- play ------------------------------------------------------------------
     @property
@@ -151,6 +194,8 @@ class HumanSession:
     def _step(self, actions: dict[int, Action]) -> None:
         self.decisions.append(dict(actions))
         self.game.step(actions)
+        if self.game.finished and self.finished_at is None:
+            self.finished_at = now()
 
     def _agent_moves(self) -> dict[int, Action]:
         game, decision = self.game, self.game.decision
@@ -165,6 +210,18 @@ class HumanSession:
         """Let the agents play until the human must decide or the game ends."""
         while self.game.decision is not None and self.human not in self.game.decision.seats:
             self._step(self._agent_moves())
+
+    def _replay(self, step: dict[int, Action]) -> None:
+        """Play a recorded decision again (restoring a saved game)."""
+        decision = self.game.decision
+        if decision is None or sorted(step) != list(decision.seats):
+            raise ConfigError('the saved game no longer matches the rules: it cannot be restored')
+        if self.human in step:
+            self.mark = len(self.game.events or ())
+        try:
+            self._step(step)
+        except IllegalAction as exc:
+            raise ConfigError(f'the saved game no longer matches the rules ({exc})') from None
 
     def act(self, index: int) -> None:
         """Play the human's ``index``-th legal action (as listed in :meth:`state`)."""
@@ -184,37 +241,23 @@ class HumanSession:
     def observation(self) -> Observation:
         return self.game.observe(self.human)
 
-    def _action(self, index: int, action: Action, obs: Observation) -> dict[str, Any]:
+    def _action(self, index: int, action: Action, t: Translator) -> dict[str, Any]:
         game = self.game
         view: dict[str, Any] = {'index': index, 'kind': action.kind.value}
         if action.area is not None and action.field is not None:
-            area = game.areas[action.area]
             view.update(area=action.area, field=action.field)
-            where = f'{action.area} {area.field_label(action.field)}'
-            if action.kind is ActionKind.PICK:
-                assert action.die is not None
-                face, value = game.values[action.die], area.die_value(action.die, game.values)
-                view.update(die=action.die, value=value)
-                shown = f'{action.die} {face}' + (f' (= {value})' if value != face else '')
-                view['text'] = f'{shown} → {where}'
-            else:
-                view['text'] = f'{bonus_text(obs.bonus) if obs.bonus else "bonus"} → {where}'
-        elif action.kind is ActionKind.REROLL:
-            left = obs.own.available('reroll')
-            view['text'] = f'Reroll all dice still in play ({left} {action_name("reroll", left != 1)} left)'
-        elif action.kind is ActionKind.SKIP:
-            view['text'] = 'Use no die'
-        else:
-            view['text'] = 'Take no more extra dice'
+            if action.die is not None:
+                view.update(die=action.die, value=game.areas[action.area].die_value(action.die, game.values))
+        view['text'] = t.render(move_message(game, self.human, action))
         return view
 
-    def _sheet(self, seat: int, view: SheetView) -> dict[str, Any]:
+    def _sheet(self, seat: int, view: SheetView, names: list[str], t: Translator) -> dict[str, Any]:
         score = view.score
         return {
             'seat': seat,
-            'name': self.names[seat],
+            'name': names[seat],
             'agent': self.config.seats[seat],
-            'svg': sheet_svg(self.sheet, self.game.areas, view),
+            'svg': sheet_svg(self.sheet, self.game.areas, view, t),
             'areas': dict(score.areas),
             'foxes': score.foxes,
             'fox_value': score.fox_value,
@@ -223,52 +266,74 @@ class HumanSession:
             'actions': {a: view.available(a) for a in self.sheet.actions},
         }
 
-    def state(self) -> dict[str, Any]:
-        """The JSON-ready view of the table for the human seat."""
+    def state(self, t: Translator = ENGLISH) -> dict[str, Any]:
+        """The JSON-ready view of the table for the human seat, in the language of ``t``."""
         game = self.game
         obs = self.observation()
+        names = self.display_names(t)
         views = {obs.seat_of(i): view for i, view in enumerate(obs.sheets)}
         events = game.events or []
-        state: dict[str, Any] = {
+        bonus = None if obs.bonus is None else {'code': obs.bonus.code, 'text': t.render(bonus_message(obs.bonus))}
+        return {
+            'id': self.id,
             'config': self.config.to_dict(),
             'seed': self.seed,
-            'sheet': {'id': self.sheet.id, 'name': self.sheet.name, 'areas': list(game.areas)},
+            'sheet': {
+                'id': self.sheet.id,
+                'name': self.sheet.name,
+                'areas': list(game.areas),
+                'area_names': {area: t.area(area) for area in game.areas},
+            },
             'human': self.human,
-            'players': [{'seat': s, 'name': self.names[s], 'agent': self.config.seats[s]} for s in range(game.n)],
+            'players': [{'seat': s, 'name': names[s], 'agent': self.config.seats[s]} for s in range(game.n)],
             'round': obs.round,
             'rounds': obs.rounds,
             'part': obs.part,
             'active': obs.active,
             'roll': obs.roll,
             'decision': obs.decision.value if obs.decision is not None else None,
-            'bonus': None if obs.bonus is None else {'code': obs.bonus.code, 'text': bonus_text(obs.bonus)},
+            'bonus': bonus,
             'dice': [
-                {'die': die, 'value': value, 'location': where, 'color': list(color(die))}
+                {'die': die, 'value': value, 'location': where, 'color': list(color(die)), 'name': t(die, 'die')}
                 for die, (value, where) in obs.dice.items()
             ],
             'dice_fields': list(obs.dice_fields),
             'extra_used': sorted(obs.extra_used),
-            'actions': [self._action(i, action, obs) for i, action in enumerate(obs.legal)],
-            'sheets': [self._sheet(seat, views[seat]) for seat in range(game.n)],
-            'events': [{**e.to_dict(), 'text': describe(e, game.areas).strip()} for e in events[self.mark :]],
+            'actions': [self._action(i, action, t) for i, action in enumerate(obs.legal)],
+            'sheets': [self._sheet(seat, views[seat], names, t) for seat in range(game.n)],
+            'events': [
+                {**e.to_dict(), 'text': t.render(event_message(e, game.areas, names))} for e in events[self.mark :]
+            ],
             'done': self.done,
-            'result': self.result(),
+            'hints': self.hints,
+            'result': self.result(t),
         }
-        return state
 
-    def result(self) -> dict[str, Any] | None:
-        """The final scores, ranks and winners (``None`` while the game runs); solo: the rating."""
+    def result(self, t: Translator = ENGLISH) -> dict[str, Any] | None:
+        """The final facts of every seat (``None`` while the game runs), as ratings and achievements read them.
+
+        Totals, ranks and winners; per seat the points per area, the foxes and their value, the fields
+        filled per area and the actions earned and used; solo: the rating on the rulebook's scale.
+        """
         game = self.game
         if not game.finished:
             return None
         scores, ranks = game.scores(), game.ranks()
+        players = game.players
         result: dict[str, Any] = {
             'totals': [s.total for s in scores],
             'ranks': ranks,
             'winners': [seat for seat, rank in enumerate(ranks) if rank == 1],
+            'areas': [dict(s.areas) for s in scores],
+            'foxes': [s.foxes for s in scores],
+            'fox_value': [s.fox_value for s in scores],
+            'filled': [{area: _filled(state) for area, state in p.areas.items()} for p in players],
+            'sizes': {area_id: area.size for area_id, area in game.areas.items()},
+            'earned': [dict(p.earned) for p in players],
+            'used': [dict(p.used) for p in players],
         }
         if game.n == 1:
-            result['solo'] = solo_rating(scores[0].total)
+            result['solo'] = solo_rating(scores[0].total, t)
         return result
 
     def record(self) -> GameRecord:
@@ -283,3 +348,40 @@ class HumanSession:
             decisions=[dict(d) for d in self.decisions],
             totals=[s.total for s in game.scores()] if game.finished else [],
         )
+
+    # -- saving ------------------------------------------------------------------
+    def progress(self) -> dict[str, Any] | None:
+        """Where an unfinished game stands (``None`` once it is over)."""
+        game = self.game
+        return None if game.finished else {'round': game.round, 'rounds': game.rounds}
+
+    def saved(self) -> dict[str, Any]:
+        """The game as a :class:`~clever.storage.Store` file: the choices, players, record and result."""
+        return {
+            'id': self.id,
+            'created': self.created,
+            'finished': self.done,
+            'finished_at': self.finished_at,
+            'config': {**self.config.to_dict(), 'seed': self.seed},
+            'human': self.human,
+            'players': [{'name': self.names[s], 'agent': self.config.seats[s]} for s in range(self.game.n)],
+            'progress': self.progress(),
+            'hints': self.hints,
+            'result': self.result(),
+            'record': self.record().to_dict(),
+        }
+
+    @classmethod
+    def restore(cls, saved: dict[str, Any]) -> HumanSession:
+        """Rebuild a game from :meth:`saved`: the same seed, every recorded decision replayed."""
+        try:
+            record = GameRecord.from_dict(saved['record'])
+            config = GameConfig.from_dict(saved['config'])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ConfigError(f'the saved game cannot be read ({exc})') from None
+        session = cls(config, game_id=str(saved['id']), decisions=record.decisions, hints=int(saved.get('hints', 0)))
+        if session.game.rolls[: len(record.rolls)] != record.rolls:
+            raise ConfigError('the saved game no longer matches the dice: it cannot be restored')
+        session.created = str(saved.get('created') or session.created)
+        session.finished_at = saved.get('finished_at') or session.finished_at
+        return session

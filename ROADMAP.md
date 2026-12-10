@@ -200,16 +200,29 @@ of training on one desktop (30M learner steps). 235 tests (28 of them need PyTor
 
 ## 6. The full play experience
 
+**Status: done.** Design in [`docs/architecture.md`](docs/architecture.md) (*Translations*, *Move
+analysis and the coach*, *Saved games, ratings and achievements*).
+
 * **Analysis of my moves:** every decision rated by its expected loss in final score (solo) or
   margin (table), from rollouts with shared future rolls; key moments with reasons ("forfeits the
   fox", "burns two dice for the next roll", "feeds the next player a 6"); patterns over the game.
+  *Done* (`clever analyse` and the page): the rolls are keyed by their place in the game, so every
+  candidate meets the same dice to the end, and a move is labelled only when its loss is more than
+  twice its standard error. *Open:* the errors are still 4–7 points where play diverges early; more
+  samples or a value-network baseline would tighten them.
 * **Saved and resumable games**, **Elo** against agents with fixed ratings, **achievements**
-  (e.g. all five foxes, a full yellow grid, 300 in solo, beating the network).
+  (e.g. all five foxes, a full yellow grid, 300 in solo, beating the network). *Done*: games are
+  saved after every move under `$CLEVER_HOME`; the agents' ratings were fitted to 20,000 simulated
+  games; 30 achievements in four tiers, derived from the saved games.
 * **German** (the game's home language) for the GUI, sheet labels and the analysis, as in `wonders`'
-  i18n.
-* **Coach mode:** hints during a game, using the same move ratings.
+  i18n. *Done*, with messages rendered at the last moment and a test that every text is translated.
+* **Coach mode:** hints during a game, using the same move ratings. *Done*; coached games are not
+  rated and earn no achievements.
 
 **Effort:** ~5–6 days.
+**Result:** a game's analysis takes 5–10 seconds on six cores (two to four players, the network as
+the rollout policy), a hint about two. Agent ratings from `random` 1000 through `heuristic` 2209 and
+`lookahead` 2286 to `neural` 2631. 273 tests (29 of them need PyTorch).
 
 ## 7. The successor games
 

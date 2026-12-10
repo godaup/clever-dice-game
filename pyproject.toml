@@ -62,6 +62,7 @@ exclude = ["tests*"]
 "clever.sheets" = ["data/*.json"]
 "clever.ml" = ["pretrained/*.pt"]
 "clever.play" = ["static/*.html", "static/*.svg"]
+"clever.i18n" = ["*.json"]
 
 [tool.black]
 line-length = 120

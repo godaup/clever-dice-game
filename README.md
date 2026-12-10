@@ -25,8 +25,9 @@
 a **trained network** that averages 258 points solo and wins 89% of two-player games against the
 best scripted agent. The engine has every rule from the rulebook, replayable game records, and
 copies of any position for search (`Game.fork`); a benchmark, training environments and the
-training pipeline are in place. Analysis of your moves, ratings and German come next: see the
-[roadmap](ROADMAP.md).
+training pipeline are in place. After a game, every one of your moves can be rated against the
+best alternatives; games are saved, table games give you an Elo rating on the agents' scale, and
+the page speaks English and German. The successor games come next: see the [roadmap](ROADMAP.md).
 
 ## Play in the browser
 
@@ -40,6 +41,24 @@ other players and every bonus chain are replayed step by step. The record of eac
 downloaded and checked with `clever replay`. The sheet is drawn from the sheet data; no publisher
 artwork is used.
 
+* **Analyse my moves** (after a game): each of your decisions is played out to the end of the game,
+  next to the best few alternatives, on the same sampled dice (32 futures each, by the bundled
+  network if PyTorch is installed, else by `heuristic`). Every move gets its expected cost in final
+  points (solo) or margin (at a table) and a label from *best* to *blunder*; the key moments say
+  what the better move would have done ("forfeits a fox", "burns 2 dice for the next roll", "feeds
+  the others a 6", "9.4 fewer points in green"), and patterns sum up the game. A game takes 5–10
+  seconds on six cores.
+* **Coach:** *Hint* rates the open decision the same way and shows the best moves. Coached games
+  are kept, but not rated.
+* **Saved games:** every game is saved as you play (in `~/.clever`, or `$CLEVER_HOME`); unfinished
+  ones can be continued, finished ones shown again with their analysis, and every record
+  downloaded. `clever gui --no-save` keeps nothing.
+* **Elo rating:** each table game counts as a win, loss or draw against every opponent, and the
+  agents have fixed ratings on the same scale (*Agents*); you start at 1500.
+* **Achievements:** 30 of them, from a first solo game to all five foxes, a full yellow grid, 300
+  points solo or beating the network, counted from your saved games.
+* **German:** the page, the sheets, the game log and the analysis (choose the language at the top).
+
 <p align="center"><img src="docs/images/game.png" alt="A three-player game in the browser: your sheet with the legal fields for a bonus highlighted, the dice and the platter, and the sheets of heuristic and lookahead" width="900"></p>
 
 ## Command line
@@ -50,6 +69,7 @@ clever play -n 2 -s 7                  # one game between random agents: transcr
 clever play -n 1 -q                    # a solo game, only the score table
 clever play -n 3 -s 7 -r game.json     # save the game record
 clever replay game.json -v             # re-simulate a record and check its result
+clever analyse game.json --seat 1 -p 6 # rate every move of a seat (--lang de, -o report.json)
 clever sheet                           # the empty score sheet and the round gifts
 clever agents                          # the built-in agents
 clever play -a heuristic,greedy -s 3   # one game between two agents
@@ -87,6 +107,17 @@ At the table, `heuristic` wins every one of 400 two-player games against `greedy
 wins 62.5% (95% interval 56–69%) of 200 against `heuristic`. The network wins 89.2% (86–92%) of 400
 two-player games against `lookahead`, 85.0% of 300 three-player games against two of them and 80.1%
 of 400 four-player games against three (fair shares: 50%, 33%, 25%).
+
+The agents' **Elo ratings**, which the browser rates you against, were fitted to 20,000 simulated
+games between random lineups of two to four agents (each game counted as a result against every
+opponent, `random` fixed at 1000; `python -m clever.play.rating`):
+
+| `neural-search` | `neural` | `lookahead` | `heuristic` | `track` | `grid` | `fox` | `greedy` | `random` |
+|-----------------|----------|-------------|-------------|---------|--------|-------|----------|----------|
+| 2654            | 2631     | 2286        | 2209        | 1382    | 1354   | 1322  | 1313     | 1000     |
+
+`neural-search` takes seconds per game, so its rating adds its 53.2% against `neural` to the
+network's instead.
 
 ## The trained network
 
@@ -142,8 +173,8 @@ per core.
 * [The successor games](docs/variants.md): *Doppelt so clever*, *Clever hoch drei*, *Clever 4ever*,
   and what they demand of the engine.
 * [Architecture](docs/architecture.md): packages, area kinds, the turn coroutine and its events,
-  positions and forks, the agents and the benchmark, records, browser play, the training
-  environments and the learned agent.
+  positions and forks, the agents and the benchmark, records, browser play, translations, the
+  move analysis, saved games and ratings, the training environments and the learned agent.
 * [Training the bundled network](docs/training.md): the recipe step by step, with its results.
 
 ## Development

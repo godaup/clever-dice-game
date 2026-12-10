@@ -362,3 +362,16 @@ def test_train_rejects_bad_arguments() -> None:
 def test_agents_command_lists_the_network() -> None:
     result = CliRunner().invoke(main, ['agents'])
     assert 'neural' in result.output and 'neural:<path>' in result.output
+
+
+def test_the_network_rates_moves_for_the_analysis() -> None:
+    from clever.play.analysis import advise, rollout_policy
+
+    game = Game(SHEET, 2, seed=3)
+    game.start()
+    with rollout_policy('neural') as policy:
+        ranked = policy.rank(game, 0)
+        assert sorted(map(str, ranked)) == sorted(map(str, game.legal[0]))
+        assert policy.act([(game, 0)]) == [ranked[0]]  # the batched argmax is the policy's favourite
+    advice = advise(game, 0, 'neural', samples=2, candidates=2)
+    assert len(advice) == 2 and advice[0]['loss'] == 0

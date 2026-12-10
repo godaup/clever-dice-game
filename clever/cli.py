@@ -99,6 +99,51 @@ def replay(path: str, verbose: bool) -> None:
 
 
 @main.command()
+@click.argument('path', type=click.Path(exists=True, dir_okay=False))
+@click.option('--seat', type=click.IntRange(0, 3), help='The seat to analyse (default: "You", else seat 0).')
+@click.option(
+    '--policy', help='The rollout policy: an agent name (default: neural with PyTorch installed, else heuristic).'
+)
+@click.option('--samples', default=32, type=click.IntRange(2), show_default=True, help='Sampled rolls per move.')
+@click.option('--candidates', default=4, type=click.IntRange(1), show_default=True, help='Moves compared per decision.')
+@click.option('-s', '--seed', default=0, type=int, show_default=True)
+@click.option('-p', '--processes', default=1, type=click.IntRange(1), show_default=True, help='Worker processes.')
+@click.option('--lang', default='en', show_default=True, help='The language of the report (en, de).')
+@click.option('-o', '--output', type=click.Path(dir_okay=False), help='Also save the full report as JSON.')
+def analyse(
+    path: str,
+    seat: int | None,
+    policy: str | None,
+    samples: int,
+    candidates: int,
+    seed: int,
+    processes: int,
+    lang: str,
+    output: str | None,
+) -> None:
+    """Rate every move of one seat in a game record by its expected cost in final points."""
+    import json
+
+    from clever.i18n import Translator
+    from clever.play.analysis import analyse as run
+    from clever.play.analysis import summary_text
+
+    record = GameRecord.load(path)
+    if seat is None:
+        seat = record.names.index('You') if 'You' in record.names else 0
+    if seat >= record.players:
+        raise click.BadParameter(f'the game has {record.players} seats', param_hint='--seat')
+    if policy is not None:
+        _specs(policy)
+    report = run(record, seat, policy, samples, candidates, seed, processes)
+    click.echo(summary_text(report, Translator(lang)))
+    if output:
+        with open(output, 'w', encoding='utf-8') as f:
+            json.dump(report, f, ensure_ascii=False)
+        click.echo(f'\nreport saved to {output}')
+
+
+@main.command()
 def agents() -> None:
     """List the built-in agents."""
     width = max(len(name) for name in AGENTS)
@@ -141,11 +186,12 @@ def bench(lineup: str, games: int, seed: int, solo: bool, processes: int, sheet_
 @main.command()
 @click.option('--port', default=8766, show_default=True, type=click.IntRange(0, 65535), help='0 picks a free port.')
 @click.option('--no-browser', is_flag=True, help='Do not open a browser.')
-def gui(port: int, no_browser: bool) -> None:
+@click.option('--no-save', is_flag=True, help='Do not save the games (they are kept in $CLEVER_HOME, ~/.clever).')
+def gui(port: int, no_browser: bool, no_save: bool) -> None:
     """Play in the browser: solo against the rulebook's scale, or at a table of 2-4 with agents."""
     from clever.play.server import serve
 
-    serve(port=port, open_browser=not no_browser)
+    serve(port=port, open_browser=not no_browser, save=not no_save)
 
 
 def _ml() -> None:

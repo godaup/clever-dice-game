@@ -7,6 +7,8 @@ talks to areas through these hooks and never looks at the concrete kind.
 
 :meth:`Area.layout` describes how the area is printed (its fields, bonuses and points as
 :class:`Slot` objects on a grid of field-sized cells), so a sheet can be drawn from its data alone.
+Field names and printed notes are :data:`~clever.i18n.Message` objects, so the page shows them in the
+player's language; :meth:`Area.field_label` is the English name.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from clever.i18n import Message, english
 from clever.sheets import AreaSpec, Bonus
 
 EMPTY = 0
@@ -27,7 +30,7 @@ FIELD_SLOT = 'field'  # a field: ``field`` is its index, ``text`` what is printe
 BLANK_SLOT = 'blank'  # a cell without a field (printed as crossed out, or holding a symbol)
 BONUS_SLOT = 'bonus'  # a printed bonus, earned by the field or line it sits next to
 POINTS_SLOT = 'points'  # printed points (``text``), e.g. of a column or a track field
-NOTE_SLOT = 'note'  # a line of small print from its cell on (``text``), e.g. a points table or a rule
+NOTE_SLOT = 'note'  # small print from its cell on (``text``, translatable as ``message``), e.g. a rule
 
 
 @dataclass(frozen=True)
@@ -40,6 +43,12 @@ class Slot:
     field: int | None = None
     text: str = ''
     bonus: Bonus | None = None
+    message: Message | None = None  # ``text`` as a translatable message (notes)
+
+    @classmethod
+    def note(cls, row: int, column: int, message: Message) -> Slot:
+        """A note slot: small print from its cell on, in English as ``text``."""
+        return cls(row, column, NOTE_SLOT, text=english(message), message=message)
 
 
 class Area(ABC):
@@ -87,8 +96,12 @@ class Area(ABC):
         """The area's points."""
 
     @abstractmethod
+    def field_message(self, field: int) -> Message:
+        """A short name of a field, e.g. ``5 (row 2, column 3)`` or ``#4``, as a translatable message."""
+
     def field_label(self, field: int) -> str:
-        """A short human-readable name of a field, e.g. ``"r2c3=5"`` or ``"#4"``."""
+        """The field's name in English."""
+        return english(self.field_message(field))
 
     @abstractmethod
     def render(self, state: State) -> list[str]:

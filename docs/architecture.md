@@ -26,15 +26,20 @@ clever/
   agents/    Agent interface and registry (picklable specs), baselines (random, greedy and archetypes),
              the value function (value.py), heuristic, lookahead (search on forks), play_match, bench
   env/       Gym-/PettingZoo-style environments: the action space and masks, encoders, vector envs
-  play/      browser play: the human session, a stdlib JSON server, SVG sheets, the page (static/)
+  play/      browser play: the human session, a stdlib JSON server, SVG sheets, the page (static/),
+             words.py (moves and events in words), analysis.py (move ratings, the coach),
+             rating.py (Elo), achievements.py
+  i18n/      translations: messages, the Translator, one catalog per language (de.json)
   ml/        (optional, PyTorch) the policy/value network and checkpoints, the neural agent,
              imitation, PPO, network-guided search; pretrained/ holds the bundled network
   render.py  plain-text sheets and score tables
-  _mp.py     multiprocessing defaults shared by the benchmark and the vector envs
-  cli.py     `clever play | replay | sheet | agents | bench | gui | train`
+  storage.py the saved games under $CLEVER_HOME (~/.clever)
+  _mp.py     multiprocessing defaults shared by the benchmark, the vector envs and the analysis
+  cli.py     `clever play | replay | analyse | sheet | agents | bench | gui | train`
 ```
 
 Import direction is one-way: `sheets` → `areas` → `engine` → `agents` → `env` → `play`/`ml`.
+`i18n` imports nothing from the package, so every layer may use it.
 
 ## Content is data
 
@@ -59,7 +64,8 @@ never type-switches on a concrete kind:
 * `entries(state, value) -> list[int]`: the fields a number may go to; `None` is an X.
 * `apply(state, field, value) -> list[Bonus]`: fill the field and return the bonuses earned
   (the field's own bonus and every line it completes).
-* `score(state)`, `render(state)`, `field_label(field)`.
+* `score(state)`, `render(state)`, `field_message(field)`: a field's name as a translatable message
+  (*Translations*; `field_label` is its English text).
 * `layout() -> tuple[Slot, ...]`: how the area is printed, as slots on a grid of field-sized cells
   (fields with what is printed in them, blanks, bonuses, points, small-print notes), so a sheet is
   drawn from its data alone (*Browser play*).
@@ -200,9 +206,78 @@ processes change nothing but the time.
   knows slot kinds, never area kinds. Fields carry `data-area` / `data-field`, so the page highlights
   the legal targets of the chosen die (or of the bonus being placed) and reveals the entries of the
   last events one by one.
+* `play/words.py` puts moves, bonuses and events into words, as messages (*Translations*): the
+  page's action list, the game log, the coach and the analysis all use it.
 * The API: `GET /api/options`, `POST /api/new`, `GET /api/state`, `POST /api/act` (`{"index": i}`)
-  and `GET /api/record`. Moves are only accepted as JSON from a request naming a local host, so
-  another web site cannot play through the server.
+  and `GET /api/record`; the coach `POST /api/hint`; the analysis `POST /api/analyse` and `GET
+  /api/analysis` (its progress, then the report); the saved games `GET /api/games`, `POST
+  /api/games/open | delete`, `GET /api/games/record?id=`; `GET /api/achievements`; the language's
+  catalog `GET /api/locale`. Every route takes `?lang=`. Moves are only accepted as JSON from a
+  request naming a local host, so another web site cannot play through the server.
+
+## Translations
+
+`clever/i18n` keeps one flat catalog per language (`de.json`) from the **English text** to its
+translation; whatever is missing stays English. Keys are `str.format` templates (`"{n} left"`), with
+a context after `|` where one English word needs two translations (`"yellow|area"`, `"yellow|die"`).
+Text that is assembled from parts is never formatted in English and translated afterwards: it is a
+**message**, `{'text': template, 'args': {...}}`, whose args may be messages or lists of them
+(`join`, `alternatives`), and a `Translator` renders it in a language at the last moment. So the
+engine's and the areas' words (field names, the notes printed on a sheet), the events, the moves,
+the analysis and the achievements are stored as messages (a saved analysis is shown in whatever
+language the page has now), and the page itself translates its static text from the catalog
+(`/api/locale`). Player names are plain strings and never translated; numbers take the language's
+decimal separator.
+
+`tests/test_i18n.py` plays German sessions of every size and collects every text the Python side
+asks for, plus the analysis' and the page's texts: each needs a translation, and the catalog may not
+hold keys nothing uses.
+
+## Move analysis and the coach
+
+`play/analysis.py` rates a decision by playing it out. For one seat's decision, `rate` takes the
+move played and the rollout policy's best few (`neural` with PyTorch, else `heuristic`; four moves by
+default) and plays each on forks of the position to the end of the game, with the policy in every
+seat, over 32 sampled futures. The futures are **common random numbers** (`KeyedDice`): a roll's
+values are a function of the seed and the roll's place in the game (round, turn part, active seat,
+roll number, the how-many-th attempt of that roll), every die of the sheet gets a value and the
+dice actually rolled take theirs, so all candidates meet the same dice wherever their play leads.
+A move's value is the seat's expected final score (solo) or margin (own score minus the
+opponents' mean). The **loss** of the played move is the best candidate's value minus its own, with
+the standard error of the paired differences; it is labelled (*good* under 2 points, then
+*inaccuracy*, *mistake*, *blunder* from 2, 5, 10 points) only when it is more than twice its
+standard error. A **reason** compares the two moves' immediate effects on keyed forks (foxes and
+actions earned, dice left for the next roll, dice on the platter for the others) and the rollouts'
+area points and the opponents' gain.
+
+`analyse(record, seat)` rebuilds the game from its record (`ScriptedDice`), collects the seat's
+decisions and rates them in worker processes (a `Position` pickles); the report holds every
+decision with its context, the five costliest moments and patterns (where the points went missing,
+actions left unused, what set the foxes' value). `clever analyse` prints it; the page shows the
+report with a chart of the expected margin over the game. The coach (`advise`) rates the open
+decision of a live game the same way on a fork. A rollout policy keeps state while it decides, so
+each rating borrows one from a pool (`rollout_policy`).
+
+## Saved games, ratings and achievements
+
+`clever/storage.py` keeps one JSON file per game under `$CLEVER_HOME/games/` (`~/.clever`), written
+atomically and saved after every move: the menu's choices with the seed, the record, the result's
+facts (totals, ranks, points per area, foxes, fields filled, actions earned and used), the hints
+taken and, once run, the analysis. `HumanSession.restore` rebuilds a game from the same seed and the
+recorded decisions; the agents are not asked again for their recorded moves, so it is quick.
+
+Everything else is derived from the saved games, never stored on its own:
+
+* **Elo** (`play/rating.py`): a table game is a result against every opponent (a higher rank wins,
+  a shared rank draws). The agents have fixed ratings (`AGENT_ELO`), fitted by maximum likelihood
+  (minorisation–maximisation on the Bradley–Terry model) to simulated games between random lineups
+  of two to four agents, with `random` at 1000. The human starts at 1500 and moves by K = 48 for the
+  first ten rated games, then 24, shared across the opponents of a game. Solo and coached games are
+  not rated.
+* **Achievements** (`play/achievements.py`): feats are predicates over one game's result (all five
+  foxes, a full yellow grid, 300 solo, beating the network); career achievements follow all
+  finished games in order (ten games, five solo games of 220 in a row, every agent beaten, a rating
+  of 2200). Added achievements count the games played before them.
 
 ## Training environments
 
@@ -346,4 +421,12 @@ network will cost more than the environments, so bitset sheets are not needed.
   out of process with a league, and the `train` commands end to end.
 * `tests/test_play.py`: the events rebuild every sheet; layouts print every field once; the SVG
   marks exactly the filled fields; sessions for 1–4 players play to the end and their records
-  replay; the server's routes and its refusal of foreign requests.
+  replay; the server's routes and its refusal of foreign requests; German pages; the coach and its
+  hint count; saved games that resume, rate and earn achievements; the analysis in the background.
+* `tests/test_analysis.py`: keyed dice give every candidate the same rolls; equal moves get equal
+  values; paired errors, labels, the shortlist, immediate effects and reasons; whole reports (the
+  same with any number of processes), their translation, the coach and `clever analyse`.
+* `tests/test_progress.py`: the store; saved sessions resume to the same game; the result's facts;
+  Elo updates, which games are rated, the fit recovering known strengths; feats and careers.
+* `tests/test_i18n.py`: the catalogs, the translator's formatting, and a German text for everything
+  the code and the page show (and nothing unused).
