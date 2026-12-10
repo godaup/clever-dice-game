@@ -25,10 +25,11 @@ clever/
              events.py, observation.py, record.py
   agents/    Agent interface and registry (picklable specs), baselines (random, greedy and archetypes),
              the value function (value.py), heuristic, lookahead (search on forks), play_match, bench
-  env/       (planned) Gym-/PettingZoo-style environments with action masks, vector envs
+  env/       Gym-/PettingZoo-style environments: the action space and masks, encoders, vector envs
   play/      browser play: the human session, a stdlib JSON server, SVG sheets, the page (static/)
   ml/        (planned, optional torch) policy/value network, training
   render.py  plain-text sheets and score tables
+  _mp.py     multiprocessing defaults shared by the benchmark and the vector envs
   cli.py     `clever play | replay | sheet | agents | bench | gui`
 ```
 
@@ -61,6 +62,9 @@ never type-switches on a concrete kind:
 * `layout() -> tuple[Slot, ...]`: how the area is printed, as slots on a grid of field-sized cells
   (fields with what is printed in them, blanks, bonuses, points, small-print notes), so a sheet is
   drawn from its data alone (*Browser play*).
+* `features(state) -> list[float]` and `feature_size`: the state for a network (*Training
+  environments*). By default a filled flag per field; a track adds the numbers entered and the
+  lowest die its next field takes.
 
 Two parameterised kinds cover the first game:
 
@@ -199,11 +203,36 @@ processes change nothing but the time.
   and `GET /api/record`. Moves are only accepted as JSON from a request naming a local host, so
   another web site cannot play through the server.
 
-## Action space for learning *(planned, phase 4)*
+## Training environments
 
-A fixed discrete space per variant, derived from the sheet: `(die, area, field)` for every die and
-field (base game: 6 dice × 56 fields = 336), one `place` per field for bonuses (56), and the
-controls `reroll`, `skip`, `stop`: 395 actions, each decision with a mask.
+`clever/env/` has no dependency beyond the core package; observations are plain lists (or arrays).
+
+* **Action space** (`ActionSpace(sheet)`): fixed and discrete per variant, derived from the sheet.
+  `pick` for every die and field, die-major (base game: 6 × 56 = 336, including pairs an area never
+  takes), one `place` per field (56), and `reroll`, `skip`, `stop`: 395 actions. `index(action)`,
+  `to_action(index, legal)` (the engine's own interned action objects), `mask(legal)`, and `meta()`
+  for checkpoints.
+* **Encoder** (`flat-v1`, `env/encoder.py`): one flat vector per seat's view, 529 floats for the
+  base game. A global block (players, round, part, roll, the open decision, whose turn relative to
+  the observer, every die's value and place, the bonus being placed), then a block per seat from
+  the observer on, padded to four seats, so one network fits every player count. A seat's block is
+  its areas' `features`, their points, foxes, actions and total. It reads the `Game` directly,
+  not an `Observation`.
+* **`CleverEnv`**, parallel in the style of PettingZoo: `reset(seed)` and `step({seat: index})`
+  for the seats in `env.acting` (several in the passive picks and the round-4 gift); observations
+  `{'observation', 'action_mask'}` for the acting seats; every game kept as a `GameRecord`, handed
+  over with the scores at the end. Rewards: `score`, `margin` (to the best opponent), `win` (+1 for
+  first place, shared wins included, `-1/(n-1)` otherwise) and `dense` (each step's change of the
+  own score minus the opponents' mean; it sums to the final value).
+* **`SingleAgentEnv(opponents, learner)`**, Gym-style: the opponents (agents or registry names,
+  seeded as in `play_match`) play every decision the learner is not in. **`SoloEnv`**: the solo game
+  (reward `score` or `dense`), the first RL target.
+* **Vector envs** (`env/vector.py`), as in `wonders`: `SyncVectorEnv` and `SubprocVectorEnv` with the
+  same API, automatic reset (the finished game in `final_info`), env `i` seeded `seed + i` and then
+  from its own RNG, several envs per worker stepped in lockstep, a picklable `SingleAgentEnvFactory`,
+  and `compact=True` for arrays (NumPy's, or the standard library's `array`), which cross process
+  boundaries much faster than lists. Workers start with `forkserver` once torch is loaded and run
+  single-threaded (`clever/_mp.py`, also used by the benchmark).
 
 ## Speed and caches
 
@@ -226,8 +255,8 @@ What keeps it fast (games stay bit-identical; the golden digests pin that):
 * **Per sheet, once** (`CompiledSheet`, cached by sheet *object*, since `Sheet` equality ignores area
   parameters): the area objects, per die the areas that take it, and interned `Action` objects for
   every pick and placement, so listing legal moves allocates no actions.
-* **Per player, until the sheet changes:** the score, the observation's `SheetView` and the snapshot,
-  keyed by `PlayerState.version`. Every change goes through `PlayerState.enter / add_fox / unlock /
+* **Per player, until the sheet changes:** the score, the observation's `SheetView`, the snapshot
+  and the encoder's block, keyed by `PlayerState.version`. Every change goes through `PlayerState.enter / add_fox / unlock /
   spend / restore`, which bump it; nothing else may change a sheet. Cached views are shared between
   observations, so they are read-only (tuples and mapping proxies).
 * **Per turn:** one snapshot (not per part), built as a named tuple.
@@ -236,8 +265,19 @@ What keeps it fast (games stay bit-identical; the golden digests pin that):
 * **In the value function, per decision:** bonus values are computed once per clock and every area's
   value is cached by its state and budget, so trying a move re-projects only the areas it changes.
 
-Observations are still about half of the engine's time. The phase-4 encoders should therefore read
-`PlayerState` directly rather than build `Observation`s.
+Observations are still about half of the engine's time, so the encoder reads the game directly.
+It keeps each seat's block on the player (`PlayerState.encoded`, keyed by the version like the
+views) and each area's features by its state (most moves change one area).
+
+Environments, random legal moves, December 2026 (12 logical cores):
+
+| Players | One process, learner steps/s | `SubprocVectorEnv`, `compact`, best of 4–16 workers × 8 envs |
+|---------|------------------------------|---------------------------------------------------------------|
+| 1       | ~26,500                      | ~50,000 (8 workers)                                          |
+| 4       | ~8,400                       | ~24,000 (16 workers)                                         |
+
+Solo, the parent process (receiving the batches, choosing the moves) is the limit; a learner's
+network will cost more than the environments, so bitset sheets are not needed.
 
 ## Testing
 
@@ -256,6 +296,10 @@ Observations are still about half of the engine's time. The phase-4 encoders sho
 * `tests/test_agents.py`: every agent plays whole games reproducibly; the clock, the value function
   (it equals the score at the end), greedy's choice, heuristic over greedy on the same dice,
   lookahead's forks, the benchmark's rotation, pairing and process independence.
+* `tests/test_env.py`: every legal action maps to an index and back to the same object; the
+  encoding is fixed-size, seat-relative and equal to a fresh one throughout games; every reward
+  mode adds up to its definition; a learner seat played by an agent reproduces `play_match`; the
+  vector envs agree in and out of process and reset automatically.
 * `tests/test_play.py`: the events rebuild every sheet; layouts print every field once; the SVG
   marks exactly the filled fields; sessions for 1–4 players play to the end and their records
   replay; the server's routes and its refusal of foreign requests.

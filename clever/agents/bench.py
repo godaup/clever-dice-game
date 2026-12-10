@@ -15,12 +15,12 @@ and gives identical results with any number of processes.
 from __future__ import annotations
 
 import math
-import multiprocessing as mp
 import statistics
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TypeVar
 
+from clever._mp import get_context, init_worker
 from clever.agents.match import play_match
 from clever.agents.registry import AGENTS, AgentSpec
 from clever.sheets import load_sheet
@@ -148,7 +148,7 @@ def _play(job: Job) -> Outcome:
 
 def _map(fn: Callable[[T], R], jobs: list[T], processes: int) -> list[R]:
     if processes > 1 and len(jobs) > 1:
-        with mp.get_context().Pool(processes) as pool:
+        with get_context().Pool(processes, initializer=init_worker) as pool:
             return pool.map(fn, jobs, chunksize=max(1, len(jobs) // (processes * 8)))
     return [fn(job) for job in jobs]
 

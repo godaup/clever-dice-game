@@ -98,6 +98,27 @@ class TrackArea(Area):
                 cells.append('_')
         return [' '.join(f'{c:>4}' for c in cells)]
 
+    @property
+    def feature_size(self) -> int:
+        return 2 * self.size + 2
+
+    def features(self, state: State) -> list[float]:
+        """Per field filled and its number (scaled to the highest possible), then the next field's lowest die.
+
+        The last two: the lowest die value the next field takes, over 6 (above 1 when none does), and
+        whether the track is full.
+        """
+        top = 6.0 * max(self.multipliers)
+        filled = [0.0 if v == EMPTY else 1.0 for v in state]
+        numbers = [v / top if v > 0 else 0.0 for v in state]
+        f = self.next_field(state)
+        if f == len(state):
+            return filled + numbers + [0.0, 1.0]
+        low = self.minimums[f]
+        if self.increasing and f > 0 and state[f - 1] != self.reset_after:
+            low = max(low, state[f - 1] + 1)  # an X before (CROSS, -1) leaves the minimum
+        return filled + numbers + [low / 6.0, 0.0]
+
     def layout(self) -> tuple[Slot, ...]:
         """The fields in a row (minimums and multipliers printed in them), bonuses and points below."""
         slots: list[Slot] = []

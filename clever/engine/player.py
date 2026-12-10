@@ -56,6 +56,7 @@ class PlayerState:
         self.version = 0  # bumped on every change; keys the caches
         self._score: tuple[int, ScoreBreakdown] | None = None
         self.view: tuple[int, SheetView] | None = None  # the observation's cached view (observation.py)
+        self.encoded: tuple[int, str, tuple[float, ...]] | None = None  # an encoder's block (clever.env)
         self._snapshot: tuple[int, PlayerSnapshot] | None = None
 
     def copy(self) -> PlayerState:
@@ -69,6 +70,7 @@ class PlayerState:
         other.version = 0
         other._score = None
         other.view = None
+        other.encoded = None
         other._snapshot = None
         return other
 

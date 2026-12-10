@@ -67,7 +67,7 @@ Effort estimates are in focused working days, judged by how `wonders` went.
 2. **Area kinds** behind the uniform hooks `entries` / `apply` / `score`, registered by name. Two
    parameterised kinds cover all five areas: `grid` (yellow; blue with a sum value rule and a
    count-scored table) and `track` (green's minimums, orange's multipliers, purple's "higher, reset
-   after 6"). Field-level and line-completion bonuses come back from `apply`. (`features` comes with
+   after 6"). Field-level and line-completion bonuses come back from `apply`. (`features` came with
    the encoders in phase 4.)
 3. **Die use.** *Deferred:* the hooks take the number a die stands for, which is all the base game
    needs. A richer die-use object (roll index, role, shown vs used value, dice sent to the platter)
@@ -150,16 +150,23 @@ clever are you?") is the headline.
 
 ## 4. Training environments
 
+**Status: done.** Design in [`docs/architecture.md`](docs/architecture.md) (*Training environments*).
+
 * `ActionSpace`: fixed discrete per variant, 395 actions for the base game: 6 dice × 56 fields,
   one bonus placement per field, plus reroll, skip and stop.
-  `mask(legal)` / `to_action(index)`.
+  `mask(legal)` / `to_action(index)`. *Done*; `to_action` returns the engine's own action objects.
 * `SoloEnv` (Gym-style, the first RL target), `CleverEnv` (PettingZoo-parallel-style, with the
   simultaneous passive decision), `SingleAgentEnv` (one learner, agent opponents), vector envs (sync
-  and subprocess) with the `wonders` pool rules.
+  and subprocess) with the `wonders` pool rules. *Done*, plus `compact` observations as arrays
+  (NumPy's or the standard library's) for the workers.
 * Encoders: a flat sheet encoding (field states, values, action tracks, round, dice and their
-  locations, phase), own sheet first; rewards `score` (solo), `margin`, `win`, `dense`.
+  locations, phase), own sheet first; rewards `score` (solo), `margin`, `win`, `dense`. *Done:*
+  `flat-v1` (529 floats) from the areas' new `features` hook, padded to four seats; it reads the
+  game directly and caches per sheet version.
 
-**Effort:** ~2–3 days.
+**Result:** ~26,500 solo / ~8,400 four-player learner steps per second on one core, ~50,000 /
+~24,000 with worker processes; a learner seat played by an agent reproduces `play_match` exactly.
+201 tests (one of them needs NumPy).
 
 ## 5. The learned agent (`[ml]` extra)
 
@@ -243,5 +250,6 @@ Ideas carried over from the `wonders` roadmap, which fit this game at least as w
   before 0.1 and add the release workflow from `wonders` then.
 * **Agent display names** for the GUI (in `wonders`: Fortuna, Odysseus, Pythia, …).
 * **One model per variant or one conditioned model:** decide in phase 7 by experiment.
-* **Performance:** start with plain dataclasses and cached legal entries; move to bitset field states
-  only if profiling in phase 4 shows the env workers are the bottleneck (as they were in `wonders`).
+* ~~**Performance:**~~ *decided in phase 4:* no bitset field states. The environments run at
+  ~26,500 solo steps per second per core, and with worker processes the parent, not the workers,
+  is the limit; a network costs more than that.

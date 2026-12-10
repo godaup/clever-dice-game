@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+* **Training environments** (phase 4, `clever.env`, no new dependency): `ActionSpace` (395 actions
+  for the base game: a pick per die and field, a placement per field, reroll, skip, stop; masks);
+  the `flat-v1` encoder (529 floats: global state, then every seat from the observer on, padded to
+  four), built from a new area hook, `features`, and cached per sheet version; `CleverEnv`
+  (parallel, PettingZoo-style, simultaneous passive picks), `SingleAgentEnv` (agent opponents,
+  seeded as in `play_match`), `SoloEnv`; rewards `score`, `margin`, `win`, `dense`; `SyncVectorEnv`
+  and `SubprocVectorEnv` with automatic reset, per-env seeds and compact arrays. ~26,500 solo
+  steps per second per core. The benchmark and the vector envs share the multiprocessing defaults
+  (`forkserver` once torch is loaded, single-threaded workers).
 * **Play in the browser** (phase 3): `clever gui`, a stdlib server on 127.0.0.1 and a vanilla-JS
   page. Play solo (rated on the rulebook's scale) or at a table of 2–4 with any of the agents;
   choose a die, then one of the highlighted fields; the other players' moves and every bonus chain

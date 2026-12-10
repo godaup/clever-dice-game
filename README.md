@@ -23,8 +23,8 @@
 
 **The base game is playable in the browser**, solo or at a table of up to four with agents. The
 engine has every rule from the rulebook, replayable game records, and copies of any position for
-search (`Game.fork`). Agents from random to a searching `lookahead` and a benchmark are in place;
-learning environments and a trained network come next: see the [roadmap](ROADMAP.md).
+search (`Game.fork`). Agents from random to a searching `lookahead`, a benchmark and training
+environments are in place; a trained network comes next: see the [roadmap](ROADMAP.md).
 
 ## Play in the browser
 
@@ -80,6 +80,30 @@ rulebook rates a solo game from below 140 up to above 280 in steps of 20:
 At the table, `heuristic` wins every one of 400 two-player games against `greedy`, and `lookahead`
 wins 62.5% (95% interval 56–69%) of 200 against `heuristic`.
 
+## Training environments
+
+Gym- and PettingZoo-style environments with a fixed action space (395 actions) and legal-action
+masks, without any dependency beyond the core package:
+
+```python
+import random
+from clever.env import SoloEnv, SingleAgentEnv
+
+env = SoloEnv()                                # reward: the final score (or reward='dense')
+obs, info = env.reset(seed=1)                  # {'observation': 529 floats, 'action_mask': 395 flags}
+done = False
+while not done:
+    action = random.choice([i for i, ok in enumerate(obs['action_mask']) if ok])
+    obs, reward, done, truncated, info = env.step(action)
+print(info['scores'], info['record'].digest())
+
+table = SingleAgentEnv(['heuristic', 'greedy'], reward='margin')   # one learner against agents
+```
+
+`CleverEnv` is the parallel multi-agent version (the passive picks are simultaneous), and
+`SyncVectorEnv` / `SubprocVectorEnv` step many games at once: about 26,500 solo steps per second
+per core.
+
 ## Documentation
 
 * [Rules of *Ganz schön clever*](docs/rules/ganz-schoen-clever.md): the specification for the
@@ -87,7 +111,8 @@ wins 62.5% (95% interval 56–69%) of 200 against `heuristic`.
 * [The successor games](docs/variants.md): *Doppelt so clever*, *Clever hoch drei*, *Clever 4ever*,
   and what they demand of the engine.
 * [Architecture](docs/architecture.md): packages, area kinds, the turn coroutine and its events,
-  positions and forks, the agents and the benchmark, records, browser play and the action space.
+  positions and forks, the agents and the benchmark, records, browser play and the training
+  environments.
 
 ## Development
 

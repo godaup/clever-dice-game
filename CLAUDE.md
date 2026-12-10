@@ -9,10 +9,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 It is the sibling of the `wonders` project (`../wonders`, a 7 Wonders-style engine) and follows its
 tooling, layering and conventions; when in doubt, look at how `wonders` does it.
 
-**Status:** phases 1–3 of `ROADMAP.md` are done: the base game engine for 1–4 players and
+**Status:** phases 1–4 of `ROADMAP.md` are done: the base game engine for 1–4 players and
 solo, records and replay, positions and forks, the agents (random, greedy and archetypes,
-heuristic, lookahead), the benchmark, the CLI, and play in the browser (`clever gui`). The
-specification lives in `docs/`:
+heuristic, lookahead), the benchmark, the CLI, play in the browser (`clever gui`), and the training
+environments. The specification lives in `docs/`:
 
 * `docs/rules/ganz-schoen-clever.md`: the rules and the complete score sheet layout (the source
   of truth for the engine; its *Rule decisions* settle what the rulebook leaves open).
@@ -54,8 +54,9 @@ page on 127.0.0.1:8766).
   strings in the JSON (`"fox"`, `"reroll"`, `"X:blue"`, `"4:orange"`, `"X:yellow|blue|green"`, a list =
   choice). **Content is data:** a new sheet is a JSON file.
 - `clever/areas/`: area kinds with uniform hooks (`accepts`, `die_value`, `entries(state, value)`,
-  `apply(state, field, value) -> bonuses`, `score`, `render`, `field_label`, and `layout`: how it is
-  printed, as `Slot`s on a cell grid, for the SVG), registered in `AREA_KINDS` (`grid`, `track`).
+  `apply(state, field, value) -> bonuses`, `score`, `render`, `field_label`, `layout`: how it is
+  printed, as `Slot`s on a cell grid, for the SVG, and `features` / `feature_size`: its state for a
+  network), registered in `AREA_KINDS` (`grid`, `track`).
   Areas hold no player state; a player's area state is a `list[int]` (`EMPTY` 0, `CROSS` -1, else the
   number). **The engine and the renderer never type-switch on a kind**: a new mechanic is a new kind
   or a new parameter.
@@ -77,23 +78,31 @@ page on 127.0.0.1:8766).
   projected final score with tunable `Weights`, and the `Clock`), `lookahead` (expectimax over the
   next roll on forks); `valued.py` tries moves on a copied `PlayerState`; `bench.py`: `run_bench`
   (table, seat rotation, Wilson intervals) and `run_solo` (same seeds, paired differences).
+- `clever/env/`: `ActionSpace` (fixed per variant: 6 dice × 56 fields picks, 56 places, reroll / skip /
+  stop = 395; `mask`, `to_action` returning the engine's interned actions), `FlatEncoder`
+  (`flat-v1`, 529 floats: a global block, then per seat from the observer on, padded to 4 seats; reads
+  the `Game`, not an `Observation`), `CleverEnv` (parallel, PettingZoo-style), `SingleAgentEnv`,
+  `SoloEnv`, rewards `score` / `margin` / `win` / `dense`; `vector.py`: `SyncVectorEnv` /
+  `SubprocVectorEnv` (auto-reset, per-env seeds, `compact` arrays), `SingleAgentEnvFactory`.
+  `clever/_mp.py`: the start method (forkserver once torch is loaded) and single-threaded workers.
 - `clever/play/`: `session.py` (`HumanSession`: agents play until the human decides; `state()` is the
   page's JSON view, events since the human's last move included; `record()`), `svg.py` (sheets drawn
   from the areas' layouts, fields tagged `data-area` / `data-field`), `server.py` (stdlib, one game,
   moves only from local JSON requests), `static/index.html` (vanilla JS, no build step).
 - `clever/render.py`: text sheets and score tables (CLI).
-- Planned: `clever/env/`, `clever/ml/` (optional torch).
+- Planned: `clever/ml/` (optional torch).
 
 Import direction is one-way: sheets → areas → engine → agents → env; `play` and `ml` sit on top.
 
 Invariants to keep:
 - Games are bit-identical from a seed (`tests/test_record.py` pins golden digests; update them only
   for deliberate rule or agent changes). Every rule change needs the rules doc and a test.
-- **Caches** (`docs/architecture.md`, *Speed and caches*): a player's score, observation `SheetView`
-  and snapshot are cached by `PlayerState.version`, which only `PlayerState.enter / add_fox / unlock /
-  spend / restore` bump. Never change `areas`, `foxes`, `earned` or `used` directly (tests may, before
-  anything was scored or observed). Cached views are shared, so they stay read-only (tuples, mapping
-  proxies).
+- **Caches** (`docs/architecture.md`, *Speed and caches*): a player's score, observation `SheetView`,
+  snapshot and encoder block (`encoded`) are cached by `PlayerState.version`, which only
+  `PlayerState.enter / add_fox / unlock / spend / restore` bump. Never change `areas`, `foxes`, `earned`
+  or `used` directly (tests may, before anything was scored, observed or encoded). Cached views are
+  shared, so they stay read-only (tuples, mapping proxies). A change to the encoding is a new encoder
+  name (checkpoints name theirs), never an edit of `flat-v1`.
 - `CompiledSheet` (areas, die routes, interned actions) is cached per sheet **object**
   (`compile_sheet`), because `Sheet` equality ignores area parameters.
 - **Forks** (`tests/test_fork.py`): everything a turn needs to resume must be in the `Snapshot`

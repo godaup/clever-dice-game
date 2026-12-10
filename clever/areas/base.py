@@ -98,6 +98,18 @@ class Area(ABC):
     def layout(self) -> tuple[Slot, ...]:
         """How the area is printed: every field exactly once, plus its bonuses, points and notes."""
 
+    @property
+    def feature_size(self) -> int:
+        """The length of :meth:`features`."""
+        return self.size
+
+    def features(self, state: State) -> list[float]:
+        """The state as numbers for a network, in a fixed layout per area (here: a filled flag per field).
+
+        Kinds whose entries carry numbers add them (see :class:`~clever.areas.TrackArea`).
+        """
+        return [0.0 if v == EMPTY else 1.0 for v in state]
+
     def filled(self, state: State) -> int:
         """The number of filled fields."""
         return len(state) - state.count(EMPTY)
