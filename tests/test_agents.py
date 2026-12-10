@@ -27,8 +27,10 @@ SHEET = load_sheet()
 
 
 def observations(players: int, seed: int, agent: str = 'random') -> list[Observation]:
-    """Every observation of the deciding seats in one game, in order."""
+    """Every observation of the deciding seats in one game, in order (the agents seeded too)."""
     agents = [build_agent(agent) for _ in range(players)]
+    for seat, each in enumerate(agents):
+        each.reset(seed * 10 + seat)
     seen: list[Observation] = []
 
     def policy(game: Game, decision: DecisionPoint) -> dict:  # type: ignore[type-arg]
@@ -97,7 +99,8 @@ def test_the_clock_runs_down(players: int) -> None:
         if previous is not None:
             assert clock.picks_left <= previous.picks_left
         previous = clock
-    assert previous is not None and previous.picks_left <= 1
+    # The seat's last decision is in the last round; forced picks after it are taken without asking.
+    assert previous is not None and previous.picks_left < per_round
 
 
 def test_clock_at_the_first_solo_pick() -> None:
