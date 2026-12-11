@@ -10,10 +10,25 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from clever.areas import Area
-from clever.engine import Action, ActionKind, Game
-from clever.engine.events import END, ENTER, EXTRA_DIE, FOX, LOST, REROLL, ROLL, ROUND, SKIP, TURN, UNLOCK, Event
+from clever.engine import Action, ActionKind, DecisionKind, Game
+from clever.engine.events import (
+    END,
+    ENTER,
+    EXTRA_DIE,
+    FOX,
+    LOST,
+    REROLL,
+    RETURN,
+    ROLL,
+    ROUND,
+    SKIP,
+    TRACK_BONUS,
+    TURN,
+    UNLOCK,
+    Event,
+)
 from clever.i18n import Message, alternatives, english, join, msg
-from clever.sheets import ACTION, CHOICE
+from clever.sheets import ACTION, ANY, CHOICE
 from clever.sheets import FOX as FOX_BONUS
 from clever.sheets import MARK, NUMBER, Bonus, parse_bonus
 
@@ -21,10 +36,12 @@ from clever.sheets import MARK, NUMBER, Bonus, parse_bonus
 ACTION_NAMES: dict[str, tuple[str, str]] = {
     'reroll': ('a reroll', 'rerolls'),
     'extra_die': ('an extra die', 'extra dice'),
+    'return': ('a return', 'returns'),
 }
 ACTION_COUNTS: dict[str, tuple[str, str]] = {
     'reroll': ('{n} reroll', '{n} rerolls'),
     'extra_die': ('{n} extra die', '{n} extra dice'),
+    'return': ('{n} return', '{n} returns'),
 }
 
 
@@ -46,10 +63,12 @@ def bonus_message(bonus: Bonus) -> Message:
     """A bonus in words: ``an X in yellow, blue or green``, ``a 4 in orange``, ``a fox``, ``a reroll``."""
     if bonus.kind == CHOICE:
         return join([bonus_message(option) for option in bonus.options], msg(' or '))
-    if bonus.kind in (MARK, NUMBER):
+    if bonus.kind in (MARK, NUMBER, ANY):
         where = alternatives([msg(area, 'area') for area in bonus.areas])
         if bonus.kind == MARK:
             return msg('an X in {areas}', areas=where)
+        if bonus.kind == ANY:
+            return msg('any number in {areas}', areas=where)
         article = 'an {n} in {areas}' if bonus.value in (8, 11, 18) else 'a {n} in {areas}'
         return msg(article, n=bonus.value, areas=where)
     if bonus.kind == FOX_BONUS:
@@ -91,12 +110,27 @@ def move_message(game: Game, seat: int, action: Action) -> Message:
         bonus = game.bonus
         if bonus is not None and bonus.kind == CHOICE:  # the option that goes to this area
             bonus = next((o for o in bonus.options if action.area in o.areas), bonus)
+        where = field_message(game.areas, action.area, action.field)
+        if action.value is not None:  # a number of the player's choice
+            return msg(
+                'a {n} → {field}' if action.value not in (8, 11) else 'an {n} → {field}', n=action.value, field=where
+            )
         what = bonus_message(bonus) if bonus is not None else msg('bonus')
-        return msg('{bonus} → {field}', bonus=what, field=field_message(game.areas, action.area, action.field))
+        return msg('{bonus} → {field}', bonus=what, field=where)
     if action.kind is ActionKind.REROLL:
         left = game.players[seat].available('reroll')
         return msg('Reroll the dice still in play ({n} left)', n=left)
+    if action.kind is ActionKind.RETURN:
+        assert action.die is not None
+        left = game.players[seat].available('return')
+        return msg(
+            'Bring back {die} from the platter to roll it ({n} left)',
+            die=die_message(action.die, game.values[action.die]),
+            n=left,
+        )
     if action.kind is ActionKind.SKIP:
+        if game.decision is not None and game.decision.kind is DecisionKind.RETURN:
+            return msg('Bring back no die')
         return msg('Use no die')
     return msg('Take no more extra dice')
 
@@ -135,6 +169,16 @@ def event_message(event: Event, areas: Mapping[str, Area], names: Sequence[str])
         return msg('{name}: no die', name=name)
     if kind == EXTRA_DIE:
         return msg('{name}: extra die', name=name)
+    if kind == RETURN:
+        return msg('{name}: brings back the {die} die', name=name, die=msg(d['die'], 'die'))
+    if kind == TRACK_BONUS:
+        bonus = bonus_message(parse_bonus(d['bonus']))
+        return msg(
+            '{name}: the {action} track is full: {bonus}',
+            name=name,
+            action=msg(action_name(d['action'], True)),
+            bonus=bonus,
+        )
     if kind == END:
         totals = [msg('{name} {total}', name=names[s], total=total) for s, total in enumerate(d['totals'])]
         return msg('Game over: {totals}', totals=join(totals))

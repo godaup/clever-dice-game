@@ -23,6 +23,8 @@ UNLOCK = 'unlock'  # an action slot: action, unlocked (False: the track was full
 LOST = 'lost'  # a bonus (or gift) that fits nowhere: bonus (its code), gift
 SKIP = 'skip'  # no die used: active (True when it was a roll of the active player)
 EXTRA_DIE = 'extra_die'  # an extra-die action spent (the entry follows)
+RETURN = 'return'  # the active player brings a die back from the platter: die
+TRACK_BONUS = 'track_bonus'  # an action track's last slot earns its bonus: action, bonus (its code)
 END = 'end'  # the game is over: totals
 
 
@@ -62,6 +64,10 @@ def describe(event: Event, areas: Mapping[str, Area]) -> str:
         return f'  P{seat}: no die' + (' for this roll' if d['active'] else '')
     if kind == EXTRA_DIE:
         return f'  P{seat}: extra die'
+    if kind == RETURN:
+        return f'  P{seat}: returns the {d["die"]} die from the platter'
+    if kind == TRACK_BONUS:
+        return f'  P{seat}: the {d["action"]} track is full: {d["bonus"]}'
     if kind == END:
         return 'Game over: ' + ', '.join(f'P{s} {total}' for s, total in enumerate(d['totals']))
     raise ValueError(f'unknown event kind {kind!r}')

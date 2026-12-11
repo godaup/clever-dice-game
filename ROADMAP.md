@@ -48,7 +48,7 @@ These differences shape the plan and are worth exploiting:
 | 0.2 | People can play it in the browser | 3 |
 | 0.3 | A bundled network that clearly beats the scripted agents | 4, 5 |
 | 0.4 | Analysis, Elo, achievements, German | 6 |
-| 0.5+ | The successor games, one per release | 7 |
+| 0.5 | The later mechanics as building blocks, with two sheets of our own | 7 |
 | later | Community: sheet builder, balance lab, contributions, leaderboard | 8, 9 |
 
 Effort estimates are in focused working days, judged by how `wonders` went.
@@ -224,22 +224,45 @@ analysis and the coach*, *Saved games, ratings and achievements*).
 the rollout policy), a hint about two. Agent ratings from `random` 1000 through `heuristic` 2209 and
 `lookahead` 2286 to `neural` 2631. 273 tests (29 of them need PyTorch).
 
-## 7. The successor games
+## 7. The later mechanics, with sheets of our own
 
-One release each, in order: *Doppelt so clever* → *Clever hoch drei* → *Clever 4ever*. Per game:
+**Status: done.** Rules in [`docs/rules/mechanics.md`](docs/rules/mechanics.md), the sheets in
+[`docs/rules/mosaik.md`](docs/rules/mosaik.md) and [`docs/rules/zickzack.md`](docs/rules/zickzack.md),
+design in [`docs/architecture.md`](docs/architecture.md) (*Area kinds*).
 
-1. A full rules reference with the sheet transcribed from the rulebook and its open points decided
-   (like the base game's).
-2. New area kinds (silver, two-state yellow, pair-difference green, bidirectional blue, turquoise,
-   brown with skips, region grid, two-row green, pink effects, …), bonus kinds (?-bonus, conditional
-   bonuses, track-end bonuses) and actions (return, number joker, polish), all through the existing
-   hooks, plus the per-variant rule flags (voluntary skip and decline, ordered dice fields).
-3. Agents: the scripted agents work through the hooks unchanged; tune the heuristic per variant.
-4. A network per variant (separate action spaces), or one model with a variant-conditioned encoder
-   if that proves to transfer.
+The project does not transcribe the published successor games' sheets (their layouts and names).
+Instead, the mechanics such games are built from (`docs/variants.md`) are general building blocks,
+shown on two original sheets:
 
-The generalisations in the first game's engine (`docs/variants.md`, *Consequences*) are what keeps
-this to about **3–5 days per game** instead of a rewrite.
+* **Area kinds and parameters:** two marks per grid field (circle, then cross); track orders
+  (falling, at least / at most as high) with resets, skipping with lost fields, bonus thresholds,
+  bonuses between fields, number effects (bonuses and points by the number entered), scoring by
+  count and by pairs; `chain` (two sides from a printed middle number, steps of any size or of one);
+  `regions` (a die marks a whole region of at most its number, growing from start regions). All
+  through the existing hooks; the first game's code paths and golden digests are unchanged.
+* **Bonus kinds and actions:** `?` bonuses (a number of the player's choice, named in the action),
+  bonuses for an action track's last slot, and the **return** action (before the second and third
+  roll, bring a die back from the platter).
+* **Sheets:** *Mosaik* (regions, two-mark grid, chain, falling track, skipping track) and *Zickzack*
+  (step-of-one chain, pair track, two-dice grid, number effects, returns), tuned so each area is
+  worth about the same to `heuristic`.
+* **Everything around them:** the environments (the action space grows only for sheets that need
+  it; `flat-v1` vectors of the first game unchanged), the agents (general value models, returns
+  rated by sampling the next roll), the browser (a sheet chooser, the number chooser for `?`
+  bonuses, return buttons, the new field states drawn), German texts, and tests for every rule.
+
+**Not done (yet):** a number joker and the silver platter as a choice, ordered dice fields, and
+conditional bonuses beyond thresholds; heuristic weights tuned per sheet; ratings and achievements
+per sheet (only the first sheet's games count); a network per sheet (or one variant-conditioned
+model).
+
+**Result:** solo means over the same 300 seeds:
+
+* *Mosaik*: `lookahead` 189, `heuristic` 177, `greedy` 116, `random` 74;
+* *Zickzack*: `lookahead` 202, `heuristic` 179, `greedy` 109, `random` 83.
+
+On the first sheet, `heuristic` scores 197. At a table of two, `lookahead` beats `heuristic` in 70%
+(Mosaik) and 65% (Zickzack) of games. 315 tests (42 of them for this phase).
 
 ## 8. Community and designers
 

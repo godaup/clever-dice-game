@@ -8,7 +8,9 @@ in turn order), padded with empty blocks up to four seats, so one network fits e
 * **Global:** players, round and rounds left, the part of the turn, the roll, the open decision
   (when the observer decides), whose turn it is (relative to the observer), every die (value,
   where it lies, whether the observer already took it as an extra die), and the bonus being placed
-  (X or number, its number, the areas it may go to).
+  (X or number, its number, the areas it may go to; a ``?`` bonus sets both flags and no number).
+  ``flat-v1`` knows the decision kinds of the first game; a later kind is encoded as the one it is
+  part of (a return before a roll: the active pick).
 * **Per seat:** present; each area's :meth:`~clever.areas.Area.features` (so new area kinds bring
   their own encoding); each area's points; foxes and their points; per action track the actions
   available and earned; the total.
@@ -41,12 +43,13 @@ from clever.engine import (
     SheetView,
     compile_sheet,
 )
-from clever.sheets import CHOICE, MARK, NUMBER, Bonus, Sheet
+from clever.sheets import ANY, CHOICE, MARK, NUMBER, Bonus, Sheet
 
 MAX_PLAYERS = 4
 PARTS = (GIFTS, ACTIVE, PASSIVE, SOLO_PASSIVE)
 LOCATIONS = (POOL, FIELD, PLATTER)
-DECISIONS = tuple(DecisionKind)
+DECISIONS = (DecisionKind.ACTIVE_PICK, DecisionKind.PASSIVE_PICK, DecisionKind.EXTRA_DIE, DecisionKind.BONUS)
+DECISION_SLOT = {kind: i for i, kind in enumerate(DECISIONS)} | {DecisionKind.RETURN: 0}
 ROLLS = 4  # 0 (no roll in this part) to 3
 POINTS_SCALE = 100.0  # area and fox points
 TOTAL_SCALE = 300.0
@@ -162,7 +165,7 @@ class FlatEncoder:
         v[i + roll] = 1.0
         i += ROLLS
         if deciding is not None:
-            v[i + DECISIONS.index(deciding)] = 1.0
+            v[i + DECISION_SLOT[deciding]] = 1.0
         i += len(DECISIONS)
         on_turn = part in (ACTIVE, PASSIVE) and active is not None
         v[i + ((active - seat) % n if on_turn and active is not None else MAX_PLAYERS)] = 1.0
@@ -184,6 +187,8 @@ class FlatEncoder:
                 elif option.kind == NUMBER and option.value is not None:
                     v[i + 2] = 1.0
                     v[i + 3] = max(v[i + 3], option.value / 6.0)
+                elif option.kind == ANY:
+                    v[i + 1] = v[i + 2] = 1.0
                 for area_id in option.areas:
                     v[i + 4 + self.area_ids.index(area_id)] = 1.0
         return v

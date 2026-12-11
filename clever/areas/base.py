@@ -2,8 +2,9 @@
 
 An :class:`Area` is built once per game from an :class:`~clever.sheets.AreaSpec` and holds no
 player state: a player's state of an area is a plain ``list[int]`` with one slot per field (``EMPTY``
-when free, ``CROSS`` when marked without a number, otherwise the number entered). The engine only
-talks to areas through these hooks and never looks at the concrete kind.
+when free, ``CROSS`` when marked without a number, ``STRUCK`` when lost (skipped), ``CIRCLE`` when
+circled but not yet crossed, otherwise the number entered). The engine only talks to areas through
+these hooks and never looks at the concrete kind.
 
 :meth:`Area.layout` describes how the area is printed (its fields, bonuses and points as
 :class:`Slot` objects on a grid of field-sized cells), so a sheet can be drawn from its data alone.
@@ -22,6 +23,8 @@ from clever.sheets import AreaSpec, Bonus
 
 EMPTY = 0
 CROSS = -1
+STRUCK = -2  # a field that can no longer be filled (skipped on a track that allows skipping)
+CIRCLE = -3  # the first of two marks (a circle, then a cross)
 
 State = list[int]
 
@@ -35,15 +38,20 @@ NOTE_SLOT = 'note'  # small print from its cell on (``text``, translatable as ``
 
 @dataclass(frozen=True)
 class Slot:
-    """One printed element of an area, at a cell of a grid (rows and columns of field-sized cells)."""
+    """One printed element of an area, at a cell of a grid (rows and columns of field-sized cells).
+
+    ``column`` may be fractional (a bonus between two fields sits at half a column); ``shade`` tints a
+    field's background (0: none, 1-4: four tints, e.g. to tell neighbouring regions apart).
+    """
 
     row: int
-    column: int
+    column: float
     kind: str
     field: int | None = None
     text: str = ''
     bonus: Bonus | None = None
     message: Message | None = None  # ``text`` as a translatable message (notes)
+    shade: int = 0
 
     @classmethod
     def note(cls, row: int, column: int, message: Message) -> Slot:
@@ -58,6 +66,8 @@ class Area(ABC):
         spec: the area's definition from the sheet.
         wild: the colour of the wild die, which every area accepts.
     """
+
+    keeps_value = False  # whether the number entered is kept (and so a placement must name it)
 
     def __init__(self, spec: AreaSpec, wild: str) -> None:
         self.spec = spec
@@ -77,6 +87,12 @@ class Area(ABC):
         """Whether a die of this colour may be used in this area."""
         return die in self.dice
 
+    @property
+    def value_range(self) -> range:
+        """The numbers a die can stand for here (1-6; two summed dice: 2-12), e.g. for a ``?`` bonus."""
+        n = len(self.sum_of) or 1
+        return range(n, 6 * n + 1)
+
     def die_value(self, die: str, values: Mapping[str, int]) -> int:
         """The number a die stands for here (the sum of the paired dice for blue)."""
         if self.sum_of:
@@ -85,11 +101,15 @@ class Area(ABC):
 
     @abstractmethod
     def entries(self, state: State, value: int | None) -> list[int]:
-        """The fields a number may go to; ``None`` is an X (a mark without a number)."""
+        """The fields a number may go to; ``None`` is an X (a mark without a number).
+
+        An entry may fill more than its field (a whole region, or the fields it skips): the field is
+        the one the player points at.
+        """
 
     @abstractmethod
     def apply(self, state: State, field: int, value: int | None) -> list[Bonus]:
-        """Fill a field (which must be one of :meth:`entries`) and return the bonuses earned."""
+        """Fill a field (which must be one of :meth:`entries`) and return the bonuses earned, in order."""
 
     @abstractmethod
     def score(self, state: State) -> int:

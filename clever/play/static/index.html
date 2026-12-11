@@ -165,6 +165,7 @@
 <div class="overlay" id="menu">
   <div class="dialog">
     <h2 data-i18n>New game</h2>
+    <label><span data-i18n>Sheet</span> <select id="sheet"></select></label>
     <label><span data-i18n>Players</span> <select id="players"></select></label>
     <div id="seats"></div>
     <label><span data-i18n>Seed</span> <input id="seed" type="number" data-i18n-attrs="placeholder" placeholder="random" style="width:140px"></label>
@@ -232,11 +233,12 @@ const N = (s) => s;  // marks text translated later through a variable (tests/te
 const LABEL_NAMES = {best: N('best'), good: N('good'), inaccuracy: N('inaccuracy'), mistake: N('mistake'), blunder: N('blunder')};
 const TIER_NAMES = {bronze: N('bronze'), silver: N('silver'), gold: N('gold'), legendary: N('legendary')};
 const GROUP_NAMES = {solo: N('Solo'), table: N('At the table'), sheet: N('On the sheet'), career: N('Career')};
-const KIND_NAMES = {active_pick: N('active pick'), passive_pick: N('passive pick'), extra_die: N('extra die'), bonus: N('bonus')};
+const KIND_NAMES = {active_pick: N('active pick'), passive_pick: N('passive pick'), extra_die: N('extra die'), bonus: N('bonus'), return: N('return')};
 
 let options = null;
 let state = null;
 let selected = null;      // the die chosen for a pick
+let choosing = null;      // the field whose number the player is choosing (a ? bonus): {area, field}
 let busy = false;
 let animating = null;     // {skip: fn} while events replay
 let advice = null;        // the coach's moves for the open decision
@@ -393,6 +395,10 @@ function targets() {
   return state.actions.filter((a) => a.kind === 'pick' && a.die === selected);
 }
 
+function fieldActions(area, field) {
+  return targets().filter((a) => a.area === area && a.field === field);
+}
+
 function highlight() {
   document.querySelectorAll('.field.legal, .field.advised').forEach((el) => el.classList.remove('legal', 'advised'));
   if (busy || animating) return;
@@ -426,6 +432,7 @@ function promptText() {
     return solo ? t('<b>Passive turn:</b> use one of the three lowest dice.') : t("<b>Passive turn:</b> use one die from {name}'s platter.", {name: esc(nameOf(state.active))});
   }
   if (d === 'extra_die') return t('<b>Extra die:</b> use any die once more (each die once), or stop.');
+  if (d === 'return') return t('<b>Before roll {n}:</b> bring a die back from the platter to roll it again, or roll on.', {n: state.roll + 1});
   return esc(t('Waiting…'));
 }
 
@@ -433,10 +440,15 @@ function renderControls() {
   const el = $('controls');
   el.innerHTML = '';
   if (state.done) return;
+  const chosen = choosing ? fieldActions(choosing.area, choosing.field) : [];
   for (const a of state.actions) {
-    if (a.kind === 'pick' || a.kind === 'place') continue;
+    if (a.kind === 'pick' || (a.kind === 'place' && !chosen.includes(a))) continue;
     const button = document.createElement('button');
-    button.textContent = a.kind === 'reroll' ? t('Reroll') : (a.kind === 'skip' ? t('Use no die') : t('Stop'));
+    if (a.kind === 'place') button.textContent = t('Enter {n}', {n: a.number});
+    else if (a.kind === 'return') button.textContent = t('Bring back {die}', {die: state.dice.find((x) => x.die === a.die).name});
+    else if (a.kind === 'reroll') button.textContent = t('Reroll');
+    else if (a.kind === 'skip') button.textContent = state.decision === 'return' ? t('Roll on') : t('Use no die');
+    else button.textContent = t('Stop');
     button.title = a.text;
     button.disabled = busy || !!animating;
     const best = advisedAction();
@@ -444,6 +456,7 @@ function renderControls() {
     button.addEventListener('click', () => act(a.index));
     el.appendChild(button);
   }
+  if (chosen.length) el.insertAdjacentHTML('beforeend', `<span class="muted" style="font-size:12px">${esc(t('Which number? (Esc: another field)'))}</span>`);
   const reroll = state.actions.find((a) => a.kind === 'reroll');
   if (reroll) {
     const left = state.sheets[state.human].actions.reroll;
@@ -597,6 +610,7 @@ async function update(newState, events) {
 async function act(index) {
   if (busy || animating) return;
   busy = true;
+  choosing = null;
   document.body.classList.add('busy');
   highlight();
   try {
@@ -618,8 +632,9 @@ $('center').addEventListener('click', (event) => {
   if (!el || !el.classList.contains('legal')) return;
   const area = el.dataset.area;
   const field = Number(el.dataset.field);
-  const action = targets().find((a) => a.area === area && a.field === field);
-  if (action) act(action.index);
+  const actions = fieldActions(area, field);
+  if (actions.length === 1) act(actions[0].index);
+  else if (actions.length > 1) { choosing = {area, field}; renderControls(); }  // the player names the number
 });
 
 $('center').addEventListener('mouseover', (event) => {
@@ -638,6 +653,7 @@ document.addEventListener('click', (event) => {
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
     if (animating) animating.skip();
+    else if (choosing) { choosing = null; renderControls(); }
     else if (selected && Object.keys(picksByDie()).length > 1) { selected = null; render(); }
   }
 });
@@ -656,7 +672,9 @@ function showResult() {
   }).join('');
   let body = `<table class="scores">${head}${rows}</table>`;
   let title;
-  if (r.solo) {
+  if (state.players.length === 1 && !r.solo) {  // a sheet without the rulebook's scale
+    title = t('{total} points', {total: state.sheets[0].total});
+  } else if (r.solo) {
     title = t('{total} points: {words}', {total: state.sheets[0].total, words: r.solo.words});
     body += `<div class="muted" style="margin:10px 0 4px">${esc(t("On the rulebook's solo scale:"))}</div><div class="scale">` +
       options.scale.map((b) => `<div class="${b.level === r.solo.level ? 'here' : ''}">${esc(b.band)}: ${esc(b.words)}</div>`).join('') + '</div>';
@@ -877,8 +895,15 @@ async function openAchievements() {
 
 // ---------------------------------------------------------------- the menu
 
-function seatSelect(value) {
-  const choices = [['human', t('You')]].concat(options.agents.map((a) => [a.id, `${a.id} (${a.elo})`]));
+function menuSheet() { return options.sheets.find((s) => s.id === $('sheet').value) || options.sheets[0]; }
+
+function sheetAgents() {  // the agents made for the sheet chosen in the menu
+  return options.agents.filter((a) => menuSheet().agents.includes(a.id));
+}
+
+function seatSelect(value) {  // the agents' ratings only where games are rated (the first sheet)
+  const rated = menuSheet().rated;
+  const choices = [['human', t('You')]].concat(sheetAgents().map((a) => [a.id, rated && a.elo ? `${a.id} (${a.elo})` : a.id]));
   return '<select>' + choices.map(([id, label]) => `<option value="${id}"${id === value ? ' selected' : ''}>${esc(label)}</option>`).join('') + '</select>';
 }
 
@@ -902,14 +927,23 @@ function renderSeats(seats) {
 
 function menuSeats() { return [...$('seats').querySelectorAll('select')].map((s) => s.value); }
 
+function menuSeatsFor(seats) {  // the seats with agents the chosen sheet has (others become heuristic)
+  const known = sheetAgents().map((a) => a.id);
+  return seats.map((s) => (s === 'human' || known.includes(s) ? s : 'heuristic'));
+}
+
+$('sheet').addEventListener('change', () => renderSeats(menuSeatsFor(menuSeats())));
+
 function openMenu() {
   const saved = store.get('clever-config', null) || options.default;
+  $('sheet').innerHTML = options.sheets.map((s) => `<option value="${s.id}"${s.id === saved.sheet ? ' selected' : ''}>${esc(s.name)}</option>`).join('');
+  if (!$('sheet').value) $('sheet').value = options.default.sheet;
   const players = $('players');
   players.innerHTML = '';
   for (let n = options.min_players; n <= options.max_players; n++) {
     players.insertAdjacentHTML('beforeend', `<option value="${n}"${n === saved.seats.length ? ' selected' : ''}>${n === 1 ? esc(t('1 (solo)')) : n}</option>`);
   }
-  renderSeats(saved.seats.filter((s) => s === 'human' || options.agents.some((a) => a.id === s)));
+  renderSeats(menuSeatsFor(saved.seats));
   $('seed').value = '';
   $('menu-cancel').style.display = state ? '' : 'none';
   $('menu').classList.add('open');
@@ -927,7 +961,7 @@ $('menu-start').addEventListener('click', async () => {
   const seats = menuSeats();
   if (seats.filter((s) => s === 'human').length !== 1) { toast(t('Choose "You" for exactly one seat.')); return; }
   const seed = $('seed').value.trim();
-  const config = {seats, seed: seed === '' ? null : Number(seed), sheet: options.default.sheet};
+  const config = {seats, seed: seed === '' ? null : Number(seed), sheet: $('sheet').value};
   try {
     const data = await api('/api/new', config);
     store.set('clever-config', {seats, sheet: config.sheet});

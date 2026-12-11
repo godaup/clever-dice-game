@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from clever.agents import AGENTS
+from clever.areas.track import ORDER_RULES
 from clever.engine import Game
 from clever.i18n import Translator, alternatives, catalog, english, join, languages, msg
 from clever.play.achievements import ACHIEVEMENTS
@@ -19,7 +20,7 @@ from clever.play.analysis import KINDS
 from clever.play.session import GameConfig, HumanSession, menu_options
 from clever.play.svg import sheet_svg
 from clever.play.words import ACTION_COUNTS, ACTION_NAMES, bonus_message, event_message, move_message
-from clever.sheets import load_sheet, parse_bonus
+from clever.sheets import bundled_sheets, load_sheet, parse_bonus
 
 ROOT = Path(__file__).resolve().parent.parent
 QUOTED = r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\""
@@ -89,21 +90,30 @@ def _python_keys() -> set[str]:
     for action in ACTION_COUNTS:
         for n in (1, 2):
             t.render(msg(ACTION_COUNTS[action][n > 1], n=n))
-    sheet = load_sheet('ganz_schoen_clever')
-    for code in ('X:blue', '4:orange', 'fox', 'reroll', 'extra_die', ['X:yellow|blue', '6:purple']):
+    for code in ('X:blue', '4:orange', 'fox', 'reroll', 'extra_die', ['X:yellow|blue', '6:purple'], '?:pink'):
         t.render(bonus_message(parse_bonus(code)))
     t('an {n} in {areas}', n=8, areas='orange')  # numbers above six (no bundled sheet has them yet)
-    for seats in (['human'], ['human', 'greedy'], ['random', 'human', 'greedy', 'heuristic']):
-        session = HumanSession(GameConfig(seats=seats, seed=3))
-        while not session.done:
-            state = session.state(t)
-            session.act(len(state['actions']) - 1)
-        session.state(t)
-        game = session.game
-        for seat in range(game.n):
-            sheet_svg(sheet, game.areas, game.observe(seat).own, t)
-    for die in sheet.dice:
-        t(die, 'die')
+    t('an {n} → {field}', n=8, field='blue')
+    for rule in ORDER_RULES.values():  # the orders no bundled sheet uses yet
+        t(rule)
+    for sheet_id in bundled_sheets():
+        sheet = load_sheet(sheet_id)
+        for seats in (['human'], ['human', 'greedy'], ['random', 'human', 'greedy', 'heuristic']):
+            session = HumanSession(GameConfig(seats=seats, seed=3, sheet=sheet_id))
+            while not session.done:
+                state = session.state(t)
+                for legal in session.observation().legal:  # every move's text, not only the one played
+                    t.render(move_message(session.game, session.human, legal))
+                session.act(len(state['actions']) - 1)
+            session.state(t)
+            game = session.game
+            for seat in range(game.n):
+                sheet_svg(sheet, game.areas, game.observe(seat).own, t)
+        for die in sheet.dice:
+            t(die, 'die')
+        for area in sheet.areas:
+            t(area.id, 'area')
+    sheet = load_sheet('ganz_schoen_clever')
     game = Game(sheet, 2, seed=1, log=True)
     game.start()
     for move in game.legal_actions(0):
@@ -117,6 +127,8 @@ def _python_keys() -> set[str]:
         Event('skip', 0, {'active': True}),
         Event('extra_die', 0, {}),
         Event('reroll', 0, {}),
+        Event('return', 0, {'die': 'blue'}),
+        Event('track_bonus', 0, {'action': 'reroll', 'bonus': '?:blue'}),
     ):
         t.render(event_message(event, game.areas, ['A', 'B']))
     return t.used

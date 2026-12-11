@@ -8,6 +8,7 @@ comes from its kind in :mod:`clever.areas`.
 
 from clever.sheets.spec import (
     ACTION,
+    ANY,
     CHOICE,
     FOX,
     MARK,
@@ -25,6 +26,7 @@ from clever.sheets.spec import (
 
 __all__ = [
     'ACTION',
+    'ANY',
     'CHOICE',
     'FOX',
     'MARK',

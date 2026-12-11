@@ -20,7 +20,8 @@ this design: [`variants.md`](variants.md). Parts marked *(planned)* do not exist
 ```
 clever/
   sheets/    static content: sheet definitions as JSON (data/<id>.json), typed loader (spec.py)
-  areas/     area kinds: the behaviour behind a colour area (base.py hooks, grid.py, track.py, registry)
+  areas/     area kinds: the behaviour behind a colour area (base.py hooks, grid.py, track.py, chain.py,
+             regions.py, registry)
   engine/    dice.py, actions.py, player.py (state, scoring), game.py (the coroutine),
              events.py, observation.py, record.py
   agents/    Agent interface and registry (picklable specs), baselines (random, greedy and archetypes),
@@ -43,25 +44,34 @@ Import direction is one-way: `sheets` → `areas` → `engine` → `agents` → 
 
 ## Content is data
 
-A variant's sheet is one JSON file under `clever/sheets/data/` (`ganz_schoen_clever.json`): the
-dice, the wild die, rounds per player count, round gifts, action tracks (with their lengths), rule
-flags, and each **area** as `{"id", "kind", "dice", ...parameters}`. `sheets/spec.py` parses it into
-a frozen `Sheet` and checks every cross-reference (bonuses name existing areas and actions).
+A variant's sheet is one JSON file under `clever/sheets/data/` (`ganz_schoen_clever.json`, and the
+original sheets `mosaik.json` and `zickzack.json`): the dice, the wild die, rounds per player count,
+round gifts, action tracks (with their lengths, and optionally a bonus for the last slot:
+`{"slots": 5, "bonus": "fox"}`, `Sheet.track_bonuses`), rule flags, and each **area** as
+`{"id", "kind", "dice", ...parameters}`. `sheets/spec.py` parses it into a frozen `Sheet` and checks
+every cross-reference (bonuses name existing areas and actions).
 
-Bonuses are short strings in the JSON: `"fox"`, an action name (`"reroll"`, `"extra_die"`),
-`"X:blue"` (mark a field), `"4:orange"` (enter a number), `"X:yellow|blue|green"` (the area is the
-player's choice), and a list of these for a choice (the round-4 gift).
+Bonuses are short strings in the JSON: `"fox"`, an action name (`"reroll"`, `"extra_die"`,
+`"return"`), `"X:blue"` (mark a field), `"4:orange"` (enter a number), `"?:pink"` (a number of the
+player's choice, `ANY`), `"X:yellow|blue|green"` (the area is the player's choice), and a list of
+these for a choice (the round-4 gift). Inside an area's parameters, every value under a key `bonus`
+or a key ending in `bonuses` (a list, or an object such as `value_bonuses`) is parsed as a bonus, so
+a new area kind needs no change to the parser.
 
 ## Area kinds (the pluggable behaviour)
 
 An `Area` (`areas/base.py`) is built once per game from its spec and holds no player state. A
 player's state of an area is a plain `list[int]`, one slot per field: `EMPTY` (0), `CROSS` (−1, a
-mark without a number) or the number entered. Every kind answers the same hooks, so the engine
-never type-switches on a concrete kind:
+mark without a number), `STRUCK` (−2, a field lost to skipping), `CIRCLE` (−3, the first of two
+marks) or the number entered. Every kind answers the same hooks, so the engine never type-switches
+on a concrete kind:
 
 * `accepts(die)` and `die_value(die, values)`: which dice the area takes (its colours plus the wild
   die) and what number a die stands for (blue: the sum of blue and white).
-* `entries(state, value) -> list[int]`: the fields a number may go to; `None` is an X.
+* `entries(state, value) -> list[int]`: the fields a number may go to; `None` is an X. A field
+  stands for the whole entry: a region by its first cell, a chain's side by its next field.
+* `keeps_value` and `value_range`: whether the area keeps the number entered (tracks, chains), so a
+  `?` bonus must name it, and the numbers a die can stand for there (1–6, or 2–12 for a sum).
 * `apply(state, field, value) -> list[Bonus]`: fill the field and return the bonuses earned
   (the field's own bonus and every line it completes).
 * `score(state)`, `render(state)`, `field_message(field)`: a field's name as a translatable message
@@ -73,17 +83,25 @@ never type-switches on a concrete kind:
   environments*). By default a filled flag per field; a track adds the numbers entered and the
   lowest die its next field takes.
 
-Two parameterised kinds cover the first game:
+Four parameterised kinds (`AREA_KINDS`; rules in [`rules/mechanics.md`](rules/mechanics.md)):
 
 * `grid` (yellow, blue): fields in any order; `null` cells are no field (pre-crossed or a symbol);
-  row/column/extra-line bonuses on completion; column points and/or a points-by-count table.
-* `track` (green, orange, purple): left to right; per-field minimum, multiplier, bonus and points;
-  `order: increasing` with `reset_after` (purple); score `sum` or `last` (green).
+  row/column/extra-line bonuses on completion; column points and/or a points-by-count table;
+  `marks: 2` (circle, then cross; lines complete on circles, the table counts crosses).
+* `track` (green, orange, purple): left to right; per-field minimum, multiplier, bonus (with a
+  `bonus_min` threshold) and points; `order` (`increasing`, `decreasing`, `not_decreasing`,
+  `not_increasing`) with `reset_after`; `skip` (passed fields are `STRUCK`); `pair_bonuses` between
+  fields; `value_bonuses` / `value_points` by the number entered; score `sum`, `last`, `count` or
+  `pairs`.
+* `chain`: two sides growing out of a printed middle number, one falling and one rising (`step`
+  `lower_higher` or `one`, `restart`); score `ends` or `sum`.
+* `regions`: a grid cut into connected regions, one die marking a whole region of at most its
+  number, growing from start regions; region bonuses, column points, points by regions marked.
 
-The successor games add kinds (see `variants.md`, *Consequences*). Some of them will need more than
-a number per die use (which roll it came from, who uses it, the dice it sends to the platter). The
-hooks then take a richer *die use* object instead of `value`. That change is deferred until the first
-variant needs it, so the base game carries no unused fields.
+The defaults of every new parameter are the first game's behaviour, and its code paths are
+unchanged (the golden digests pin them). The hooks still take a number per die use. A mechanic that
+needs more (which roll a die came from, who uses it, the dice a choice sends to the platter) would
+make them take a richer *die use* object; none of the bundled sheets needs it yet.
 
 ## The turn as a coroutine
 
@@ -99,7 +117,8 @@ the next one (an illegal action raises `IllegalAction` and leaves the decision o
 | `ACTIVE_PICK`  | the active player, after each roll       | `pick(die, area, field)`, `reroll`, `skip` (only if nothing is usable, unless the variant allows it) |
 | `PASSIVE_PICK` | all passive players **at once**          | `pick` from the platter, else from the active player's dice fields, else `skip` |
 | `EXTRA_DIE`    | at the end of one's own turn part        | `pick` (any die, each die once per turn part) or `stop` |
-| `BONUS`        | whoever earned a mark/number bonus with a choice; the round-4 gift (all players at once) | `place(area, field)` |
+| `BONUS`        | whoever earned a mark/number bonus with a choice; the round-4 gift (all players at once) | `place(area, field)`; for a `?` bonus in an area that keeps numbers `place(area, field, value)` |
+| `RETURN`       | the active player before their second and third roll, while they have a return and the platter has dice | `return_die(die)` (asked again after each), or `skip` |
 
 * A decision with **exactly one legal action is taken automatically** and neither yielded nor
   recorded, so every yielded decision is a real choice.
@@ -110,10 +129,13 @@ the next one (an illegal action raises `IllegalAction` and leaves the decision o
   seat by seat (their sheets are independent, so the order does not matter).
 * Solo: every round is an active turn, then a passive turn (roll all six; the three lowest go to the
   platter, ties broken by landing order; the other three serve as the dice fields for the fallback).
+* When an action earned fills its track and the track has a bonus (`Sheet.track_bonuses`), the
+  bonus is queued first. An action the sheet has no track for is never available
+  (`PlayerState.available` is 0).
 
 **Events.** A game created with `log=True` keeps `Game.events` (`engine/events.py`): every round and
 turn start, roll, reroll, entry (area, field, number or X, the die or a bonus), fox, action slot,
-lost bonus, skip and extra die, in the order the rules resolve them, so a bonus chain is a run of
+a full track's bonus, lost bonus, skip, extra die and return, in the order the rules resolve them, so a bonus chain is a run of
 `enter` events. The text transcript `Game.log` is rendered from them. Without `log`, no event is
 built.
 
@@ -174,8 +196,12 @@ processes.
   plus the expected entries of the fields it will reach (harder minimums cost more picks), their
   bonuses and the points of the expected last field; foxes are worth the weakest projected area.
   Active picks are also credited with the dice they leave for the turn's later rolls (the dice
-  economy: a high die early sends the rest to the platter), rerolls are rated by sampled outcomes.
-  All constants are `Weights` fields, tuned by coordinate search on paired solo games.
+  economy: a high die early sends the rest to the platter), rerolls are rated by sampled outcomes,
+  and a return by the next roll sampled with and without the returned die. All constants are
+  `Weights` fields, tuned by coordinate search on paired solo games of the first sheet. The later
+  mechanics have general models (two-mark grids by expected crosses, the track parameters through
+  costs and field values, chains by the entries each side can expect, regions by the table at the
+  expected regions marked); their weights are not tuned yet.
 * `lookahead`: expectimax over the next roll for active picks. The heuristic's best few actions
   (plus a reroll) are each played in forks of the real position, with sampled rolls that are the
   same for every candidate (common random numbers). Each fork plays the rest of the active turn with
@@ -184,6 +210,12 @@ processes.
 
 Agents try moves on a copy of their own sheet with the engine's own rules (`pick_actions`,
 `placements`, `PlayerState.enter / copy`), so nothing about legality is duplicated.
+
+**Agents per sheet.** An `AgentSpec` may name the sheets it is made for (`sheets`, `plays(sheet_id)`):
+the archetypes `grid` and `track` weight the first sheet's areas by name, and the bundled network
+was trained on it (`check_fit` refuses others). The CLI refuses such an agent on another sheet, the
+page's menu offers per sheet only the agents that play it, and the coach and the analysis fall back
+to `heuristic` as the rollout policy (`analysis.policy_for`).
 
 **Benchmark** (`clever bench`, `agents/bench.py`): at a table, every dice seed is played once per
 seat rotation (common random numbers), with win rates and 95% Wilson intervals, mean score, rank and
@@ -200,12 +232,15 @@ processes change nothing but the time.
 * `HumanSession` (`play/session.py`) holds a game with events. Agent seats play until the human
   must decide; in the passive turn the agents decide at the same moment as the human. `state()` is
   the JSON view for the page: the dice and their places, the legal actions in words, every sheet as
-  SVG with its score, the events since the human's last move, and at the end the ranks (solo: the
-  band on the rulebook's scale). Every decision is kept, so `record()` is a `GameRecord`.
+  SVG with its score, the events since the human's last move, and at the end the ranks (solo on the
+  first sheet: the band on the rulebook's scale). Every decision is kept, so `record()` is a
+  `GameRecord`. The menu chooses the sheet; per sheet it offers the agents made for it.
 * `play/svg.py` draws a sheet from the areas' `layout()` slots and the sheet's action tracks; it
   knows slot kinds, never area kinds. Fields carry `data-area` / `data-field`, so the page highlights
   the legal targets of the chosen die (or of the bonus being placed) and reveals the entries of the
-  last events one by one.
+  last events one by one. A slot may carry a shade (a region's tint), a bonus printed inside a field,
+  and a fractional column (a bonus between two fields); a field shows a ring when circled and a
+  slash when lost. When several moves share a field (a `?` bonus), the page asks for the number.
 * `play/words.py` puts moves, bonuses and events into words, as messages (*Translations*): the
   page's action list, the game log, the coach and the analysis all use it.
 * The API: `GET /api/options`, `POST /api/new`, `GET /api/state`, `POST /api/act` (`{"index": i}`)
@@ -273,11 +308,13 @@ Everything else is derived from the saved games, never stored on its own:
   (minorisation–maximisation on the Bradley–Terry model) to simulated games between random lineups
   of two to four agents, with `random` at 1000. The human starts at 1500 and moves by K = 48 for the
   first ten rated games, then 24, shared across the opponents of a game. Solo and coached games are
-  not rated.
+  not rated, nor games on another sheet than the first (`RATED_SHEET`: the agents' ratings were
+  fitted there).
 * **Achievements** (`play/achievements.py`): feats are predicates over one game's result (all five
   foxes, a full yellow grid, 300 solo, beating the network); career achievements follow all
   finished games in order (ten games, five solo games of 220 in a row, every agent beaten, a rating
-  of 2200). Added achievements count the games played before them.
+  of 2200). Added achievements count the games played before them. Only games on the first sheet
+  count (`achievements.SHEET`), since the thresholds and areas are its own.
 
 ## Training environments
 
@@ -285,15 +322,19 @@ Everything else is derived from the saved games, never stored on its own:
 
 * **Action space** (`ActionSpace(sheet)`): fixed and discrete per variant, derived from the sheet.
   `pick` for every die and field, die-major (base game: 6 × 56 = 336, including pairs an area never
-  takes), one `place` per field (56), and `reroll`, `skip`, `stop`: 395 actions. `index(action)`,
-  `to_action(index, legal)` (the engine's own interned action objects), `mask(legal)`, and `meta()`
-  for checkpoints.
+  takes), one `place` per field (56), and `reroll`, `skip`, `stop`: 395 actions. Sheets with more
+  mechanics append, so this layout never moves: a `place` per field and number for the areas that
+  keep numbers when the sheet has `?` bonuses, and a `return` per die when it has a return track.
+  `index(action)`, `to_action(index, legal)` (the engine's own interned action objects),
+  `mask(legal)`, and `meta()` for checkpoints.
 * **Encoder** (`flat-v1`, `env/encoder.py`): one flat vector per seat's view, 529 floats for the
   base game. A global block (players, round, part, roll, the open decision, whose turn relative to
   the observer, every die's value and place, the bonus being placed), then a block per seat from
   the observer on, padded to four seats, so one network fits every player count. A seat's block is
   its areas' `features`, their points, foxes, actions and total. It reads the `Game` directly,
-  not an `Observation`.
+  not an `Observation`. `flat-v1` knows the first game's four decision kinds; a `RETURN` decision is
+  encoded as the active pick it belongs to, and a `?` bonus sets both the X and the number flag
+  without a number, so the first game's vectors are unchanged.
 * **`CleverEnv`**, parallel in the style of PettingZoo: `reset(seed)` and `step({seat: index})`
   for the seats in `env.acting` (several in the passive picks and the round-4 gift); observations
   `{'observation', 'action_mask'}` for the acting seats; every game kept as a `GameRecord`, handed

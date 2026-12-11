@@ -30,7 +30,7 @@ from clever.engine.actions import REROLL, SKIP, STOP, Action, ActionKind, Decisi
 from clever.engine.dice import ContinuedDice, DiceSource, RandomDice, Roll
 from clever.engine.events import Event, describe
 from clever.engine.player import PlayerSnapshot, PlayerState, ScoreBreakdown, ranks
-from clever.sheets import ACTION, CHOICE, FOX, MARK, Bonus, Sheet
+from clever.sheets import ACTION, ANY, CHOICE, FOX, MARK, Bonus, Sheet
 
 if TYPE_CHECKING:
     from clever.engine.observation import Observation
@@ -42,6 +42,7 @@ PLATTER = 'platter'  # on the silver platter
 
 REROLL_ACTION = 'reroll'
 EXTRA_DIE_ACTION = 'extra_die'
+RETURN_ACTION = 'return'  # bring a die back from the platter before a roll (sheets with this track)
 ROLLS_PER_TURN = 3
 SOLO_PLATTER = 3  # the solo game's passive turn puts this many lowest dice on the platter
 
@@ -71,7 +72,9 @@ class CompiledSheet:
 
     ``areas`` are the area objects; ``routes[die]`` lists the areas that take the die, each with
     the interned pick action of every field; ``place_actions[area][field]`` are the interned bonus
-    placements. Reusing these action objects spares an allocation per legal move.
+    placements, ``value_places[area][field][number]`` those that name the number (a ``?`` bonus in an
+    area that keeps numbers), and ``return_actions[die]`` bring a die back from the platter. Reusing
+    these action objects spares an allocation per legal move.
     """
 
     def __init__(self, sheet: Sheet) -> None:
@@ -87,6 +90,24 @@ class CompiledSheet:
         self.place_actions: dict[str, list[Action]] = {
             area_id: [Action.place(area_id, f) for f in range(area.size)] for area_id, area in self.areas.items()
         }
+        self.value_places: dict[str, list[dict[int, Action]]] = {
+            area_id: [{v: Action.place(area_id, f, v) for v in area.value_range} for f in range(area.size)]
+            for area_id, area in self.areas.items()
+            if area.keeps_value
+        }
+        self.return_actions: dict[str, Action] = {die: Action.return_die(die) for die in sheet.dice}
+
+    def place_action(self, bonus: Bonus, placement: Placement) -> Action:
+        """The action of a placement of ``bonus``: it names the number when the player chose it."""
+        area_id, f, value = placement
+        if value is not None and area_id in self.value_places and _chooses(bonus, area_id):
+            return self.value_places[area_id][f][value]
+        return self.place_actions[area_id][f]
+
+
+def _chooses(bonus: Bonus, area_id: str) -> bool:
+    """Whether the bonus lets the player choose the number in the area (a ``?`` option for it)."""
+    return any(o.kind == ANY and area_id in o.areas for o in (bonus.options if bonus.kind == CHOICE else (bonus,)))
 
 
 # Keyed by the sheet object itself: Sheet equality ignores area parameters (unhashable dicts), so
@@ -108,10 +129,24 @@ def pick_actions(
 
 
 def placements(areas: dict[str, Area], state: dict[str, State], bonus: Bonus) -> list[Placement]:
-    """Every field a mark / number bonus (or a choice of them) can go to."""
+    """Every field a mark / number / ``?`` bonus (or a choice of them) can go to.
+
+    A ``?`` bonus offers every number the area takes; where the area keeps no numbers (a grid, regions)
+    each field is offered once, with the lowest number that reaches it.
+    """
     options = bonus.options if bonus.kind == CHOICE else (bonus,)
     result: list[Placement] = []
     for option in options:
+        if option.kind == ANY:
+            for area_id in option.areas:
+                area = areas[area_id]
+                seen: set[int] = set()
+                for number in area.value_range:
+                    for f in area.entries(state[area_id], number):
+                        if area.keeps_value or f not in seen:
+                            seen.add(f)
+                            result.append((area_id, f, number))
+            continue
         value = None if option.kind == MARK else option.value
         for area_id in option.areas:
             for f in areas[area_id].entries(state[area_id], value):
@@ -198,7 +233,6 @@ class Game:
         self.rounds = sheet.rounds_for(players)
         compiled = self.compiled = compile_sheet(sheet)
         self.areas: dict[str, Area] = compiled.areas
-        self._place_actions = compiled.place_actions
         self.players = [PlayerState(self.areas, sheet.actions) for _ in range(players)]
         self.dice_source: DiceSource = dice if dice is not None else RandomDice(seed)
 
@@ -453,12 +487,16 @@ class Game:
                 unlocked = player.unlock(bonus.action)
                 if self.events is not None:
                     self._event(ev.UNLOCK, seat, action=bonus.action, unlocked=unlocked)
+                end = self.sheet.track_bonuses.get(bonus.action)
+                if unlocked and end is not None and player.earned[bonus.action] == player.tracks[bonus.action]:
+                    self._event(ev.TRACK_BONUS, seat, action=bonus.action, bonus=end.code)
+                    queue.insert(0, end)
             else:
                 options = self._placements(seat, bonus)
                 if not options:
                     self._event(ev.LOST, seat, bonus=bonus.code, gift=False)
                     continue
-                by_action = {self._place_actions[area_id][f]: (area_id, f, value) for area_id, f, value in options}
+                by_action = {self.compiled.place_action(bonus, option): option for option in options}
                 self.bonus = bonus
                 chosen = (yield from self._ask(DecisionKind.BONUS, {seat: list(by_action)}))[seat]
                 self.bonus = None
@@ -475,7 +513,7 @@ class Game:
             legal: dict[int, list[Action]] = {}
             placements: dict[int, dict[Action, Placement]] = {}
             for seat in range(self.n):
-                options = {self._place_actions[a][f]: (a, f, v) for a, f, v in self._placements(seat, gift)}
+                options = {self.compiled.place_action(gift, p): p for p in self._placements(seat, gift)}
                 if options:
                     placements[seat] = options
                     legal[seat] = list(options)
@@ -496,6 +534,8 @@ class Game:
         player = self.players[seat]
         self._event(ev.TURN, seat, part=ACTIVE)
         for roll_number in range(1, ROLLS_PER_TURN + 1):
+            if roll_number > 1 and RETURN_ACTION in player.earned:
+                yield from self._returns(seat)
             pool = self.dice_at(POOL)
             if not pool:
                 break
@@ -528,6 +568,22 @@ class Game:
         for die in self.dice_at(POOL):
             self.location[die] = PLATTER
         yield from self._extra_dice(seat)
+
+    def _returns(self, seat: int) -> Steps:
+        """Before a roll: return actions bring dice back from the platter into the dice to roll."""
+        player = self.players[seat]
+        while player.available(RETURN_ACTION):
+            platter = self.dice_at(PLATTER)
+            if not platter:
+                break
+            legal = [self.compiled.return_actions[die] for die in platter] + [SKIP]
+            action = (yield from self._ask(DecisionKind.RETURN, {seat: legal}))[seat]
+            if action.kind is ActionKind.SKIP:
+                break
+            assert action.die is not None
+            player.spend(RETURN_ACTION)
+            self.location[action.die] = POOL
+            self._event(ev.RETURN, seat, die=action.die)
 
     def _passive_turn(self, active: int) -> Steps:
         yield from self._passive_picks([seat for seat in range(self.n) if seat != active])

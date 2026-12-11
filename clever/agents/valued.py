@@ -66,6 +66,12 @@ class ValuedAgent(Agent):
         """The value of rerolling, relative to ``before`` (default: never reroll)."""
         return -math.inf
 
+    def return_value(
+        self, obs: Observation, base: PlayerState, die: str, values: dict[str, int], before: float
+    ) -> float:
+        """The value of bringing ``die`` back from the platter before the next roll (default: never)."""
+        return -math.inf
+
     # ------------------------------------------------------------------ deciding
 
     def decide(self, observation: Observation) -> Action:
@@ -90,9 +96,13 @@ class ValuedAgent(Agent):
                     value += self.turn_value(obs, action, values)
             elif kind is ActionKind.PLACE:
                 assert obs.bonus is not None and action.area is not None and action.field is not None
-                value = self.place(base, action.area, action.field, placement_value(obs.bonus, action.area)) - before
+                number = action.value if action.value is not None else placement_value(obs.bonus, action.area)
+                value = self.place(base, action.area, action.field, number) - before
             elif kind is ActionKind.REROLL:
                 value = self.reroll_value(obs, base, values, before) if rerolls else math.nan
+            elif kind is ActionKind.RETURN:
+                assert action.die is not None
+                value = self.return_value(obs, base, action.die, values, before)
             else:  # skip or stop: nothing changes (a hair above an action that gains nothing either)
                 value = 1e-9
             rated.append((value, action))
@@ -124,7 +134,10 @@ class ValuedAgent(Agent):
             if bonus.kind == FOX:
                 player.add_fox()
             elif bonus.kind == ACTION:
-                player.unlock(str(bonus.action))
+                action = str(bonus.action)
+                end = self.sheet.track_bonuses.get(action) if self.sheet is not None else None
+                if player.unlock(action) and end is not None and player.earned[action] == player.tracks[action]:
+                    queue.insert(0, end)
             else:
                 options = placements(self.areas, player.areas, bonus)
                 if not options:

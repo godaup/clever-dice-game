@@ -1,0 +1,300 @@
+{
+  "id": "mosaik",
+  "name": "Mosaik",
+  "dice": [
+    "white",
+    "red",
+    "turquoise",
+    "pink",
+    "brown",
+    "grey"
+  ],
+  "wild": "white",
+  "rounds": {
+    "1": 6,
+    "2": 6,
+    "3": 5,
+    "4": 4
+  },
+  "gifts": {
+    "1": [
+      "reroll"
+    ],
+    "2": [
+      "extra_die"
+    ],
+    "3": [
+      "?:pink|brown"
+    ],
+    "4": [
+      [
+        "X:red|turquoise",
+        "?:grey"
+      ]
+    ]
+  },
+  "actions": {
+    "reroll": 7,
+    "extra_die": {
+      "slots": 6,
+      "bonus": "?:pink|brown|grey"
+    }
+  },
+  "rules": {
+    "voluntary_skip": false,
+    "passive_decline": false
+  },
+  "areas": [
+    {
+      "id": "red",
+      "kind": "regions",
+      "dice": [
+        "red"
+      ],
+      "cells": [
+        "AABBBC",
+        "ADDBCC",
+        "EDFFGC",
+        "EEFHGG",
+        "IEHHJG"
+      ],
+      "start": "AI",
+      "region_bonuses": {
+        "B": "X:turquoise",
+        "C": "reroll",
+        "E": "fox",
+        "G": "?:brown",
+        "H": "extra_die"
+      },
+      "column_points": [
+        2,
+        2,
+        3,
+        3,
+        4,
+        4
+      ],
+      "count_points": [
+        0,
+        1,
+        2,
+        3,
+        5,
+        7,
+        9,
+        12,
+        15,
+        18,
+        22
+      ]
+    },
+    {
+      "id": "turquoise",
+      "kind": "grid",
+      "dice": [
+        "turquoise"
+      ],
+      "marks": 2,
+      "cells": [
+        [
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          5,
+          6,
+          1,
+          2
+        ],
+        [
+          3,
+          4,
+          5,
+          6
+        ]
+      ],
+      "row_bonuses": [
+        "X:red",
+        "extra_die",
+        "fox"
+      ],
+      "column_bonuses": [
+        "reroll",
+        null,
+        "?:pink",
+        null
+      ],
+      "count_points": [
+        0,
+        6,
+        13,
+        21,
+        30,
+        40,
+        50,
+        61,
+        72,
+        84,
+        96,
+        109,
+        122
+      ]
+    },
+    {
+      "id": "pink",
+      "kind": "chain",
+      "dice": [
+        "pink"
+      ],
+      "start": 4,
+      "restart": true,
+      "left": [
+        {
+          "points": 3
+        },
+        {
+          "points": 7
+        },
+        {
+          "points": 12,
+          "bonus": "X:turquoise"
+        },
+        {
+          "points": 18
+        },
+        {
+          "points": 25,
+          "bonus": "fox"
+        },
+        {
+          "points": 33
+        }
+      ],
+      "right": [
+        {
+          "points": 3
+        },
+        {
+          "points": 7,
+          "bonus": "reroll"
+        },
+        {
+          "points": 12
+        },
+        {
+          "points": 18,
+          "bonus": "X:red"
+        },
+        {
+          "points": 25
+        },
+        {
+          "points": 33,
+          "bonus": "fox"
+        }
+      ]
+    },
+    {
+      "id": "brown",
+      "kind": "track",
+      "dice": [
+        "brown"
+      ],
+      "order": "not_increasing",
+      "score": "sum",
+      "fields": [
+        {},
+        {},
+        {
+          "bonus": "reroll"
+        },
+        {},
+        {
+          "bonus": "fox",
+          "bonus_min": 4
+        },
+        {},
+        {
+          "bonus": "X:grey"
+        },
+        {},
+        {
+          "bonus": "extra_die",
+          "bonus_min": 4
+        },
+        {},
+        {
+          "bonus": "X:red",
+          "bonus_min": 5
+        }
+      ],
+      "value_points": {
+        "1": 4
+      }
+    },
+    {
+      "id": "grey",
+      "kind": "track",
+      "dice": [
+        "grey"
+      ],
+      "order": "increasing",
+      "reset_after": 6,
+      "skip": true,
+      "score": "count",
+      "count_points": [
+        0,
+        2,
+        5,
+        9,
+        14,
+        20,
+        27,
+        35,
+        44,
+        54,
+        65,
+        77,
+        90
+      ],
+      "fields": [
+        {},
+        {
+          "min": 3
+        },
+        {
+          "bonus": "X:pink"
+        },
+        {
+          "min": 4
+        },
+        {
+          "bonus": "fox"
+        },
+        {
+          "min": 5
+        },
+        {
+          "bonus": "?:turquoise"
+        },
+        {
+          "min": 3
+        },
+        {
+          "bonus": "reroll"
+        },
+        {
+          "min": 4
+        },
+        {
+          "bonus": "?:pink"
+        },
+        {
+          "min": 6
+        }
+      ]
+    }
+  ]
+}

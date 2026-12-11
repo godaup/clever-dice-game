@@ -9,15 +9,21 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 It is the sibling of the `wonders` project (`../wonders`, a 7 Wonders-style engine) and follows its
 tooling, layering and conventions; when in doubt, look at how `wonders` does it.
 
-**Status:** phases 1–6 of `ROADMAP.md` are done: the base game engine for 1–4 players and
+**Status:** phases 1–7 of `ROADMAP.md` are done: the base game engine for 1–4 players and
 solo, records and replay, positions and forks, the agents (random, greedy and archetypes,
 heuristic, lookahead), the benchmark, the CLI, play in the browser (`clever gui`), the training
-environments, the learned agent (`clever.ml`, the bundled network `neural` and `neural-search`), and
-the full play experience (move analysis and coach, saved games, Elo, achievements, German).
+environments, the learned agent (`clever.ml`, the bundled network `neural` and `neural-search`),
+the full play experience (move analysis and coach, saved games, Elo, achievements, German), and the
+later mechanics as building blocks with two original sheets (`mosaik`, `zickzack`). The published
+successor games' sheets are **not** transcribed (their layouts and names); new mechanics are general
+and shown on sheets of our own.
 The specification lives in `docs/`:
 
 * `docs/rules/ganz-schoen-clever.md`: the rules and the complete score sheet layout (the source
   of truth for the engine; its *Rule decisions* settle what the rulebook leaves open).
+* `docs/rules/mechanics.md`: the later mechanics (area kinds and parameters, `?` bonuses, track-end
+  bonuses, returns) with their rule decisions; `docs/rules/mosaik.md`, `docs/rules/zickzack.md`: the
+  original sheets.
 * `docs/variants.md`: notes on the successor games and what they require of the core.
 * `docs/architecture.md`: the design as built (and what is still planned).
 * `ROADMAP.md`: the order of work.
@@ -59,19 +65,21 @@ bundled network.
 ## Architecture (details in docs/architecture.md)
 
 - `clever/sheets/`: `spec.py` parses `data/<id>.json` into a frozen `Sheet` (dice, wild die, rounds,
-  gifts, action tracks, `Rules` flags, `AreaSpec`s) and validates cross-references. Bonuses are
-  strings in the JSON (`"fox"`, `"reroll"`, `"X:blue"`, `"4:orange"`, `"X:yellow|blue|green"`, a list =
-  choice). **Content is data:** a new sheet is a JSON file.
+  gifts, action tracks with optional last-slot bonuses, `Rules` flags, `AreaSpec`s) and validates
+  cross-references. Bonuses are strings in the JSON (`"fox"`, `"reroll"`, `"X:blue"`, `"4:orange"`,
+  `"?:pink"`, `"X:yellow|blue|green"`, a list = choice); in area parameters every value under a key
+  `bonus` or `*bonuses` is parsed as a bonus. **Content is data:** a new sheet is a JSON file.
 - `clever/areas/`: area kinds with uniform hooks (`accepts`, `die_value`, `entries(state, value)`,
   `apply(state, field, value) -> bonuses`, `score`, `render`, `field_message`, `layout`: how it is
   printed, as `Slot`s on a cell grid, for the SVG, and `features` / `feature_size`: its state for a
-  network), registered in `AREA_KINDS` (`grid`, `track`).
-  Areas hold no player state; a player's area state is a `list[int]` (`EMPTY` 0, `CROSS` -1, else the
-  number). **The engine and the renderer never type-switch on a kind**: a new mechanic is a new kind
-  or a new parameter.
+  network), registered in `AREA_KINDS` (`grid`, `track`, `chain`, `regions`).
+  Areas hold no player state; a player's area state is a `list[int]` (`EMPTY` 0, `CROSS` -1, `STRUCK`
+  -2 a lost field, `CIRCLE` -3 a first mark, else the number). `keeps_value` / `value_range`: whether
+  a `?` bonus must name its number. **The engine and the renderer never type-switch on a kind**: a
+  new mechanic is a new kind or a new parameter, whose default keeps the first game's behaviour.
 - `clever/engine/`: `Game.steps()` is **the single source of truth for turn order**: a coroutine
   yielding `DecisionPoint(kind, seats)` (`ACTIVE_PICK`, `PASSIVE_PICK` simultaneous, `EXTRA_DIE`,
-  `BONUS`) and receiving `{seat: Action}`; `drive(game, policy)` runs it, or `Game.start()` /
+  `BONUS`, `RETURN` before the second and third roll) and receiving `{seat: Action}`; `drive(game, policy)` runs it, or `Game.start()` /
   `Game.step(actions)`. Decisions with a single legal action are taken automatically and are not
   yielded or recorded. Bonuses resolve through a queue with chaining (`_resolve`). A snapshot is taken
   at every turn start; `Game.position()` (immutable, picklable) and `Position.fork()` / `Game.fork()`
@@ -83,14 +91,16 @@ bundled network.
   `Position` only on request (`Agent.needs_position`). `events.py`: with `log=True` a game keeps
   structured `Event`s (rolls, entries, foxes, ...) in resolution order; `Game.log` is their text.
 - `clever/agents/`: `Agent.decide(observation) -> Action`; `registry.py`: `AGENTS` of picklable
-  `AgentSpec`s; `random`, `greedy` and archetypes (`baselines.py`), `heuristic` (`value.py`: the
+  `AgentSpec`s (`sheets`: the sheets an agent is made for, `plays(sheet_id)`; `grid`, `track` and the
+  networks only play the first sheet); `random`, `greedy` and archetypes (`baselines.py`), `heuristic` (`value.py`: the
   projected final score with tunable `Weights`, and the `Clock`), `lookahead` (expectimax over the
   next roll on forks); `valued.py` tries moves on a copied `PlayerState`; `bench.py`: `run_bench`
   (table, seat rotation, Wilson intervals) and `run_solo` (same seeds, paired differences).
 - `clever/env/`: `ActionSpace` (fixed per variant: 6 dice × 56 fields picks, 56 places, reroll / skip /
-  stop = 395; `mask`, `to_action` returning the engine's interned actions), `FlatEncoder`
-  (`flat-v1`, 529 floats: a global block, then per seat from the observer on, padded to 4 seats; reads
-  the `Game`, not an `Observation`), `CleverEnv` (parallel, PettingZoo-style), `SingleAgentEnv`,
+  stop = 395; sheets with `?` bonuses or returns append valued places and returns; `mask`, `to_action`
+  returning the engine's interned actions), `FlatEncoder` (`flat-v1`, 529 floats: a global block,
+  then per seat from the observer on, padded to 4 seats; its decision kinds are pinned to the first
+  four, `RETURN` encodes as the active pick; reads the `Game`, not an `Observation`), `CleverEnv` (parallel, PettingZoo-style), `SingleAgentEnv`,
   `SoloEnv`, rewards `score` / `margin` / `win` / `dense`; `vector.py`: `SyncVectorEnv` /
   `SubprocVectorEnv` (auto-reset, per-env seeds, `compact` arrays), `SingleAgentEnvFactory`.
   `clever/_mp.py`: the start method (forkserver once torch is loaded) and single-threaded workers.
@@ -140,6 +150,11 @@ Invariants to keep:
   (`_checkpoint` / `_restore`); new game state that lives across decisions goes there too, or forks
   drift. Agent changes that alter their games are deliberate: re-tune or re-benchmark, and update the
   README's solo table.
+- **More sheets** (`tests/test_mechanics.py`): a new mechanic's defaults must leave the first game
+  bit-identical, its 395 actions and its `flat-v1` vectors unchanged (new decision kinds are not
+  added to the encoder's `DECISIONS`). Bundled sheets are original designs; changing one is
+  deliberate: re-benchmark it (`clever bench --sheet <id> --solo`) and update its rules doc. Ratings
+  and achievements only count the first sheet's games.
 - Never mutate a game's state outside the coroutine except in tests.
 
 ## Conventions

@@ -35,6 +35,14 @@ def _specs(spec: str) -> list[AgentSpec]:
     return specs
 
 
+def _for_sheet(specs: list[AgentSpec], sheet_id: str) -> list[AgentSpec]:
+    """The agents, if each is made for the sheet (the bundled network and the archetypes know the first one)."""
+    unfit = [spec.name for spec in specs if not spec.plays(sheet_id)]
+    if unfit:
+        raise click.BadParameter(f'{", ".join(unfit)} cannot play {sheet_id}', param_hint='--agents')
+    return specs
+
+
 def _agents(spec: str, players: int | None) -> list[AgentSpec]:
     specs = _specs(spec)
     if players is not None:
@@ -59,14 +67,21 @@ def main() -> None:
 )
 @click.option('-n', '--players', type=click.IntRange(1, 4), help='Number of players (repeats a single agent).')
 @click.option('-s', '--seed', type=int, help='Seed for the dice and the agents.')
-@click.option('--sheet', 'sheet_id', default='ganz_schoen_clever', show_default=True, help='The variant.')
+@click.option(
+    '--sheet',
+    'sheet_id',
+    type=click.Choice(bundled_sheets()),
+    default='ganz_schoen_clever',
+    show_default=True,
+    help='The sheet to play on.',
+)
 @click.option('-r', '--record', 'record_path', type=click.Path(dir_okay=False), help='Save the game record here.')
 @click.option('-q', '--quiet', is_flag=True, help='Only the score table, no transcript or sheets.')
 def play(
     agents: str, players: int | None, seed: int | None, sheet_id: str, record_path: str | None, quiet: bool
 ) -> None:
     """Play one game between agents: transcript, final sheets and scores."""
-    specs = _agents(agents, players)
+    specs = _for_sheet(_agents(agents, players), sheet_id)
     names = [spec.name for spec in specs]
     game, record = play_match([spec.build() for spec in specs], seed=seed, sheet_id=sheet_id, log=not quiet)
     if not quiet:
@@ -166,12 +181,19 @@ def agents() -> None:
 @click.option('-s', '--seed', default=0, type=int, show_default=True)
 @click.option('--solo', is_flag=True, help='Every agent plays the same solo games (implied by a single agent).')
 @click.option('-p', '--processes', default=1, type=click.IntRange(1), show_default=True, help='Worker processes.')
-@click.option('--sheet', 'sheet_id', default='ganz_schoen_clever', show_default=True, help='The variant.')
+@click.option(
+    '--sheet',
+    'sheet_id',
+    type=click.Choice(bundled_sheets()),
+    default='ganz_schoen_clever',
+    show_default=True,
+    help='The sheet to play on.',
+)
 def bench(lineup: str, games: int, seed: int, solo: bool, processes: int, sheet_id: str) -> None:
     """Benchmark agents: win rates at one table, or solo scores on the same dice."""
     from clever.agents.bench import run_bench, run_solo
 
-    specs = _specs(lineup)
+    specs = _for_sheet(_specs(lineup), sheet_id)
     if solo or len(specs) == 1:
         if len({spec.name for spec in specs}) != len(specs):
             raise click.BadParameter('list each agent once for solo games', param_hint='--agents')
@@ -367,7 +389,14 @@ def _pool(spec: str) -> tuple[str, ...]:
 
 
 @main.command()
-@click.option('--sheet', 'sheet_id', default='ganz_schoen_clever', show_default=True, help='The variant.')
+@click.option(
+    '--sheet',
+    'sheet_id',
+    type=click.Choice(bundled_sheets()),
+    default='ganz_schoen_clever',
+    show_default=True,
+    help='The sheet to play on.',
+)
 def sheet(sheet_id: str) -> None:
     """Show an empty score sheet and the bundled variants."""
     data = load_sheet(sheet_id)

@@ -12,16 +12,29 @@ through a :class:`~clever.i18n.Translator`, so a sheet is drawn in the player's 
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from html import escape
 
-from clever.areas import BLANK_SLOT, BONUS_SLOT, CROSS, EMPTY, FIELD_SLOT, NOTE_SLOT, POINTS_SLOT, Area, Slot
+from clever.areas import (
+    BLANK_SLOT,
+    BONUS_SLOT,
+    CIRCLE,
+    CROSS,
+    EMPTY,
+    FIELD_SLOT,
+    NOTE_SLOT,
+    POINTS_SLOT,
+    STRUCK,
+    Area,
+    Slot,
+)
 from clever.engine import SheetView
 from clever.i18n import ENGLISH, Translator
 from clever.play.words import action_name, bonus_message
-from clever.sheets import ACTION, FOX, MARK, NUMBER, Bonus, Sheet
+from clever.sheets import ACTION, ANY, FOX, MARK, NUMBER, Bonus, Sheet
 
 UNIT = 34  # a field cell, in px
 PAD = 8  # inside an area panel
@@ -51,6 +64,7 @@ COLORS: dict[str, tuple[str, str, str]] = {
     'black': ('#333333', '#e6e6e6', PAPER),
 }
 DEFAULT_COLOR = COLORS['grey']
+SHADE_OPACITY = (0.0, 0.18, 0.36, 0.54, 0.72)  # a field's background tint by its slot's shade (0: none)
 
 # The height of a layout row by what it holds, in cells (the tallest slot kind wins).
 ROW_HEIGHT = {FIELD_SLOT: 1.0, BLANK_SLOT: 1.0, BONUS_SLOT: 0.8, POINTS_SLOT: 0.6}
@@ -68,7 +82,7 @@ class _Panel:
     slots: tuple[Slot, ...]
     tops: tuple[float, ...]  # the top of every layout row, in px from the panel's content
     heights: tuple[float, ...]
-    notes: tuple[tuple[int, int, tuple[str, ...]], ...]  # per note row: row, column, wrapped lines
+    notes: tuple[tuple[int, float, tuple[str, ...]], ...]  # per note row: row, column, wrapped lines
     width: float
     height: float
 
@@ -86,12 +100,12 @@ def _wrap(text: str, chars: int) -> list[str]:
 @lru_cache(maxsize=256)
 def _panel(area: Area, t: Translator) -> _Panel:
     slots = area.layout()
-    columns = max((s.column for s in slots if s.kind != NOTE_SLOT), default=0) + 1
+    columns = math.ceil(max((s.column for s in slots if s.kind != NOTE_SLOT), default=0)) + 1
     width = 2 * PAD + columns * UNIT
     chars = int((width - 2 * PAD) / NOTE_CHARS)
     rows = max(s.row for s in slots) + 1
     heights = [0.0] * rows
-    notes: dict[int, tuple[int, list[str]]] = {}
+    notes: dict[int, tuple[float, list[str]]] = {}
     for s in slots:
         if s.kind == NOTE_SLOT:
             column, lines = notes.setdefault(s.row, (s.column, []))
@@ -126,9 +140,9 @@ def bonus_svg(bonus: Bonus, cx: float, cy: float, size: float, t: Translator = E
     """A bonus symbol centred on ``(cx, cy)``: X or a number in its area's colour, a fox, an action."""
     half = size / 2
     title = f'<title>{escape(t.render(bonus_message(bonus)))}</title>'
-    if bonus.kind in (MARK, NUMBER):
+    if bonus.kind in (MARK, NUMBER, ANY):
         fill, _, ink = color(bonus.areas[0]) if len(bonus.areas) == 1 else (BLACK_BONUS, '', PAPER)
-        text = 'X' if bonus.kind == MARK else str(bonus.value)
+        text = 'X' if bonus.kind == MARK else ('?' if bonus.kind == ANY else str(bonus.value))
         return (
             f'<g class="bonus">{title}<rect x="{cx - half:.1f}" y="{cy - half:.1f}" width="{size:.1f}" '
             f'height="{size:.1f}" rx="{size / 4:.1f}" fill="{fill}" stroke="{INK}" stroke-width="0.8"/>'
@@ -144,7 +158,7 @@ def bonus_svg(bonus: Bonus, cx: float, cy: float, size: float, t: Translator = E
             f'font-size="{size * 0.75:.1f}" font-weight="700" fill="{INK}">↻</text></g>'
         )
     if bonus.kind == ACTION:
-        label = '+' if bonus.action == 'extra_die' else (bonus.action or '?')[:1].upper()
+        label = {'extra_die': '+', 'return': '↩'}.get(bonus.action or '', (bonus.action or '?')[:1].upper())
         return (
             f'<g class="bonus">{title}<rect x="{cx - half:.1f}" y="{cy - half:.1f}" width="{size:.1f}" '
             f'height="{size:.1f}" rx="{size / 5:.1f}" fill="{PAPER}" stroke="{INK}" stroke-width="1"/>'
@@ -167,8 +181,15 @@ def _field(area: Area, slot: Slot, value: int, x: float, y: float, main: str, t:
         f'<rect x="{x + 2:.1f}" y="{y + 2:.1f}" width="{UNIT - 4}" height="{UNIT - 4}" rx="4" fill="{PAPER}" '
         f'stroke="{main}" stroke-width="1.5"/>',
     ]
+    if slot.shade:
+        parts.append(
+            f'<rect x="{x + 2:.1f}" y="{y + 2:.1f}" width="{UNIT - 4}" height="{UNIT - 4}" rx="4" fill="{main}" '
+            f'opacity="{SHADE_OPACITY[slot.shade]}"/>'
+        )
     cx, cy = x + UNIT / 2, y + UNIT / 2
-    printed = slot.text.isdigit()  # a grid field's number stays readable under its cross
+    if slot.bonus is not None and not filled:  # a bonus printed in the field (a region's)
+        parts.append(f'<g opacity="0.75">{bonus_svg(slot.bonus, cx + UNIT * 0.2, cy + UNIT * 0.2, UNIT * 0.36, t)}</g>')
+    printed = slot.text.lstrip('▶').isdigit()  # a grid field's number stays readable under its mark
     if slot.text and (printed or not filled):
         size, ink = (15, INK) if printed else (11, MUTED)
         parts.append(
@@ -180,6 +201,17 @@ def _field(area: Area, slot: Slot, value: int, x: float, y: float, main: str, t:
         parts.append(
             f'<path class="mark" d="M{cx - d:.1f},{cy - d:.1f}L{cx + d:.1f},{cy + d:.1f}M{cx + d:.1f},{cy - d:.1f}'
             f'L{cx - d:.1f},{cy + d:.1f}" stroke="{INK}" stroke-width="2.6" stroke-linecap="round"/>'
+        )
+    elif value == CIRCLE:
+        parts.append(
+            f'<circle class="mark" cx="{cx:.1f}" cy="{cy:.1f}" r="{UNIT * 0.36:.1f}" fill="none" stroke="{INK}" '
+            f'stroke-width="2.2"/>'
+        )
+    elif value == STRUCK:
+        d = UNIT * 0.32
+        parts.append(
+            f'<path class="mark" d="M{cx - d:.1f},{cy + d:.1f}L{cx + d:.1f},{cy - d:.1f}" stroke="{MUTED}" '
+            f'stroke-width="2" stroke-linecap="round"/>'
         )
     elif filled:
         parts.append(
@@ -216,6 +248,11 @@ def _draw_panel(panel: _Panel, view: SheetView, x0: float, y0: float, t: Transla
                 f'<rect x="{x + 2:.1f}" y="{y + 2:.1f}" width="{UNIT - 4}" height="{UNIT - 4}" rx="4" '
                 f'fill="{main}" opacity="0.35"/>'
             )
+            if slot.text:  # a printed number (a chain's start)
+                out.append(
+                    f'<text x="{x + UNIT / 2:.1f}" y="{y + UNIT / 2 + 6:.1f}" text-anchor="middle" font-size="17" '
+                    f'font-weight="700" fill="{INK}">{escape(slot.text)}</text>'
+                )
         elif slot.kind == BONUS_SLOT and slot.bonus is not None:
             out.append(bonus_svg(slot.bonus, x + UNIT / 2, y + h / 2, min(h, UNIT) * 0.62, t))
         elif slot.kind == POINTS_SLOT:

@@ -30,6 +30,7 @@ class AgentSpec:
     kwargs: tuple[tuple[str, Any], ...] = ()
     description: str = ''
     requires: tuple[str, ...] = ()  # modules the agent needs beyond the core (e.g. 'torch')
+    sheets: tuple[str, ...] = ()  # the sheets the agent is made for (empty: any sheet)
 
     @classmethod
     def of(
@@ -39,14 +40,19 @@ class AgentSpec:
         /,
         description: str = '',
         requires: tuple[str, ...] = (),
+        sheets: tuple[str, ...] = (),
         **kwargs: Any,
     ) -> AgentSpec:
-        return cls(spec_name, agent_cls, tuple(sorted(kwargs.items())), description, requires)
+        return cls(spec_name, agent_cls, tuple(sorted(kwargs.items())), description, requires, sheets)
 
     @property
     def available(self) -> bool:
         """Whether everything the agent requires is installed."""
         return all(importlib.util.find_spec(module) is not None for module in self.requires)
+
+    def plays(self, sheet_id: str) -> bool:
+        """Whether the agent is made for the sheet (the bundled network and the archetypes know only one)."""
+        return not self.sheets or sheet_id in self.sheets
 
     def agent_class(self) -> type[Agent]:
         if not isinstance(self.cls, str):
@@ -64,6 +70,7 @@ class AgentSpec:
 NEURAL = 'clever.ml.agent:NeuralAgent'
 SEARCH = 'clever.ml.search:SearchAgent'
 NETWORK_AGENTS = {'neural': NEURAL, 'neural-search': SEARCH}  # the prefixes of neural:<checkpoint.pt>
+FIRST = ('ganz_schoen_clever',)  # the archetypes' areas and the bundled network belong to the first sheet
 
 
 AGENTS: dict[str, AgentSpec] = {
@@ -75,12 +82,14 @@ AGENTS: dict[str, AgentSpec] = {
             'grid',
             GreedyAgent,
             description='greedy, yellow and blue points count double',
+            sheets=FIRST,
             area_weights=(('blue', 2.0), ('yellow', 2.0)),
         ),
         AgentSpec.of(
             'track',
             GreedyAgent,
             description='greedy, green and purple points count double',
+            sheets=FIRST,
             area_weights=(('green', 2.0), ('purple', 2.0)),
         ),
         AgentSpec.of('fox', GreedyAgent, description='greedy, fox points count triple', fox_weight=3.0),
@@ -99,12 +108,14 @@ AGENTS: dict[str, AgentSpec] = {
             NEURAL,
             description='the bundled trained network, one forward pass per move (needs PyTorch)',
             requires=('torch',),
+            sheets=FIRST,
         ),
         AgentSpec.of(
             'neural-search',
             SEARCH,
             description='the bundled network, plus expectimax over the next roll for active picks (needs PyTorch)',
             requires=('torch',),
+            sheets=FIRST,
         ),
     )
 }

@@ -8,22 +8,28 @@ areas' kinds and the engine never type-switches on a concrete kind. A new mechan
 from clever.areas.base import (
     BLANK_SLOT,
     BONUS_SLOT,
+    CIRCLE,
     CROSS,
     EMPTY,
     FIELD_SLOT,
     NOTE_SLOT,
     POINTS_SLOT,
+    STRUCK,
     Area,
     Slot,
     State,
 )
+from clever.areas.chain import ChainArea
 from clever.areas.grid import GridArea
+from clever.areas.regions import RegionsArea
 from clever.areas.track import TrackArea
 from clever.sheets import AreaSpec, Sheet, SheetError
 
 AREA_KINDS: dict[str, type[Area]] = {
     'grid': GridArea,
     'track': TrackArea,
+    'chain': ChainArea,
+    'regions': RegionsArea,
 }
 
 
@@ -45,13 +51,17 @@ __all__ = [
     'AREA_KINDS',
     'BLANK_SLOT',
     'BONUS_SLOT',
+    'CIRCLE',
     'CROSS',
     'EMPTY',
     'FIELD_SLOT',
     'NOTE_SLOT',
     'POINTS_SLOT',
+    'STRUCK',
     'Area',
+    'ChainArea',
     'GridArea',
+    'RegionsArea',
     'Slot',
     'State',
     'TrackArea',

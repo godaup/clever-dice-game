@@ -26,6 +26,7 @@ from clever.agents import AGENTS, Agent, build_agent
 from clever.areas import EMPTY
 from clever.engine import Action, Game, GameRecord, IllegalAction, Observation, SheetView
 from clever.i18n import ENGLISH, Message, Translator, msg
+from clever.play.rating import RATED_SHEET
 from clever.play.svg import COLORS, color, sheet_svg
 from clever.play.words import bonus_message, event_message, move_message
 from clever.sheets import bundled_sheets, load_sheet
@@ -103,16 +104,19 @@ class GameConfig:
         return {'seats': list(self.seats), 'seed': self.seed, 'sheet': self.sheet}
 
 
-def offered_agents() -> list[str]:
-    """The registry's agents whose requirements are installed (the network needs PyTorch)."""
-    return [name for name, spec in AGENTS.items() if spec.available]
+def offered_agents(sheet_id: str | None = None) -> list[str]:
+    """The registry's agents whose requirements are installed (the network needs PyTorch), for a sheet."""
+    return [name for name, spec in AGENTS.items() if spec.available and (sheet_id is None or spec.plays(sheet_id))]
 
 
 def menu_options(t: Translator = ENGLISH) -> dict[str, Any]:
-    """What the new-game menu offers."""
+    """What the new-game menu offers: the agents, and per sheet its name and the agents made for it."""
+    sheets = [load_sheet(sheet_id) for sheet_id in bundled_sheets()]
     return {
         'agents': [{'id': name, 'description': t(AGENTS[name].description)} for name in offered_agents()],
-        'sheets': bundled_sheets(),
+        'sheets': [
+            {'id': s.id, 'name': s.name, 'agents': offered_agents(s.id), 'rated': s.id == RATED_SHEET} for s in sheets
+        ],
         'default': GameConfig().to_dict(),
         'min_players': MIN_PLAYERS,
         'max_players': MAX_PLAYERS,
@@ -147,12 +151,16 @@ class HumanSession:
             raise ConfigError(f'{MIN_PLAYERS} to {MAX_PLAYERS} players, not {len(seats)}')
         if seats.count(HUMAN) != 1:
             raise ConfigError('choose exactly one human seat')
+        if config.sheet not in bundled_sheets():
+            raise ConfigError(f'unknown sheet {config.sheet!r}')
         offered = offered_agents()
         unknown = [name for name in seats if name != HUMAN and name not in offered]
         if unknown:
             raise ConfigError(f'unknown agent(s) {", ".join(unknown)}; known: {", ".join(offered)}')
-        if config.sheet not in bundled_sheets():
-            raise ConfigError(f'unknown sheet {config.sheet!r}')
+        fitting = offered_agents(config.sheet)
+        unfit = [name for name in seats if name != HUMAN and name not in fitting]
+        if unfit:
+            raise ConfigError(f'{", ".join(unfit)} cannot play {config.sheet!r}; these can: {", ".join(fitting)}')
         self.config = config
         self.id = game_id or new_id()
         self.created = now()
@@ -248,6 +256,10 @@ class HumanSession:
             view.update(area=action.area, field=action.field)
             if action.die is not None:
                 view.update(die=action.die, value=game.areas[action.area].die_value(action.die, game.values))
+            if action.value is not None:  # a number of the player's choice
+                view.update(number=action.value)
+        elif action.die is not None:  # a return
+            view.update(die=action.die)
         view['text'] = t.render(move_message(game, self.human, action))
         return view
 
@@ -313,7 +325,8 @@ class HumanSession:
         """The final facts of every seat (``None`` while the game runs), as ratings and achievements read them.
 
         Totals, ranks and winners; per seat the points per area, the foxes and their value, the fields
-        filled per area and the actions earned and used; solo: the rating on the rulebook's scale.
+        filled per area and the actions earned and used; solo on the first sheet: the rating on the
+        rulebook's scale.
         """
         game = self.game
         if not game.finished:
@@ -332,7 +345,7 @@ class HumanSession:
             'earned': [dict(p.earned) for p in players],
             'used': [dict(p.used) for p in players],
         }
-        if game.n == 1:
+        if game.n == 1 and self.sheet.id == DEFAULT_SHEET:  # the rulebook's scale is the first sheet's
             result['solo'] = solo_rating(scores[0].total, t)
         return result
 

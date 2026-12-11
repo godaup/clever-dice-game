@@ -34,7 +34,8 @@ class SheetView:
     score: ScoreBreakdown
 
     def available(self, action: str) -> int:
-        return self.actions_earned[action] - self.actions_used[action]
+        """Unlocked and not yet spent (0 for a track the sheet does not have)."""
+        return self.actions_earned.get(action, 0) - self.actions_used.get(action, 0)
 
 
 @dataclass(frozen=True)

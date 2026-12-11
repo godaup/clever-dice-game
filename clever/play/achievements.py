@@ -8,7 +8,8 @@ towards a goal, e.g. beating every agent at least once.
 
 Nothing is stored separately: :func:`achievements` checks every finished game, so a newly added
 achievement also counts the games played before it existed. Games in which the player took hints
-from the coach do not count. Each achievement has a tier worth points (:data:`POINTS`), so collecting
+from the coach do not count, nor games on another sheet than :data:`SHEET` (the thresholds and the
+areas are that sheet's). Each achievement has a tier worth points (:data:`POINTS`), so collecting
 them is a score too. To add one, append it to :data:`ACHIEVEMENTS` and translate its name and
 description (``clever/i18n/de.json``).
 """
@@ -25,6 +26,7 @@ Progress = tuple[int, int, int | None]  # (progress, goal, index of the game tha
 TIERS = ('bronze', 'silver', 'gold', 'legendary')
 POINTS = {'bronze': 10, 'silver': 25, 'gold': 50, 'legendary': 100}
 GROUPS = ('solo', 'table', 'sheet', 'career')
+SHEET = 'ganz_schoen_clever'  # the sheet the achievements are made for
 NETWORKS = ('neural', 'neural-search')
 OPPONENTS = ('random', 'greedy', 'grid', 'track', 'fox', 'heuristic', 'lookahead', 'neural', 'neural-search')
 
@@ -45,8 +47,9 @@ class Achievement:
 
 # -- facts ---------------------------------------------------------------------------------------
 def counts(game: Game) -> bool:
-    """Whether a saved game counts for achievements: finished, and played without hints."""
-    return bool(game.get('finished') and game.get('result') and not game.get('hints'))
+    """Whether a saved game counts for achievements: finished, on :data:`SHEET`, and played without hints."""
+    on_sheet = (game.get('config') or {}).get('sheet', SHEET) == SHEET
+    return bool(game.get('finished') and game.get('result') and not game.get('hints') and on_sheet)
 
 
 def _r(game: Game, key: str, seat: int) -> Any:

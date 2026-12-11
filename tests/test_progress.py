@@ -167,6 +167,8 @@ def test_which_games_are_rated() -> None:
     assert rated_game({**base, 'finished': False}) is None
     assert rated_game({**base, 'hints': 2}) is None
     assert rated_game({**base, 'players': [{'name': 'You', 'agent': 'human'}]}) is None  # solo
+    assert rated_game({**base, 'config': {'sheet': 'mosaik'}}) is None  # the ratings are the first sheet's
+    assert rated_game({**base, 'config': {'sheet': 'ganz_schoen_clever'}}) == rated
     history = player_history([rated, rated])
     assert [p.games for p in history] == [1, 2] and history[1].before == history[0].after > START
 

@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from clever._mp import get_context, init_worker
-from clever.agents import Agent, build_agent
+from clever.agents import Agent, build_agent, resolve_agent
 from clever.engine import (
     ACTIVE,
     PLATTER,
@@ -65,13 +65,23 @@ KINDS = {
     DecisionKind.PASSIVE_PICK.value: 'your passive picks',
     DecisionKind.EXTRA_DIE.value: 'your extra dice',
     DecisionKind.BONUS.value: 'placing bonuses',
+    DecisionKind.RETURN.value: 'your returns',
 }
 FOXES = 'foxes'
 
 
-def default_policy() -> str:
-    """The rollout policy: the bundled network with PyTorch installed, else ``heuristic``."""
-    return 'neural' if importlib.util.find_spec('torch') is not None else 'heuristic'
+def default_policy(sheet_id: str = 'ganz_schoen_clever') -> str:
+    """The rollout policy: the bundled network with PyTorch installed (on its sheet), else ``heuristic``."""
+    if importlib.util.find_spec('torch') is not None and resolve_agent('neural').plays(sheet_id):
+        return 'neural'
+    return 'heuristic'
+
+
+def policy_for(policy: str | None, sheet_id: str) -> str:
+    """The policy to rate with on a sheet: the one asked for if it plays the sheet, else the default."""
+    if policy is not None and resolve_agent(policy).plays(sheet_id):
+        return policy
+    return default_policy(sheet_id)
 
 
 def label(loss: float, se: float, best: bool) -> str:
@@ -392,7 +402,7 @@ def analyse(
     progress: Callable[[int, int], None] | None = None,
 ) -> dict[str, Any]:
     """Rate every decision of ``seat`` in a game (see the module docstring); a JSON-ready report."""
-    policy = policy or default_policy()
+    policy = policy_for(policy, record.sheet)
     game = Game(load_sheet(record.sheet), record.players, dice=ScriptedDice(record.rolls))
     names = record.names or [f'P{s}' for s in range(record.players)]
     decision = game.start()
@@ -595,7 +605,7 @@ def advise(
     """
     if game.decision is None or seat not in game.decision.seats:
         raise ValueError('the seat has no decision to make')
-    with rollout_policy(policy or default_policy()) as rollouts:
+    with rollout_policy(policy_for(policy, game.sheet.id)) as rollouts:
         options = shortlist(game, seat, rollouts, candidates, None)
         if len(options) == 1:
             return [

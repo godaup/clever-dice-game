@@ -84,8 +84,8 @@ class PlayerState:
         self.version += 1
 
     def available(self, action: str) -> int:
-        """Unlocked and not yet spent."""
-        return self.earned[action] - self.used[action]
+        """Unlocked and not yet spent (0 for a track the sheet does not have)."""
+        return self.earned.get(action, 0) - self.used.get(action, 0)
 
     def unlock(self, action: str) -> bool:
         """Circle the next slot of a track; ``False`` if the track is full (the action is lost)."""

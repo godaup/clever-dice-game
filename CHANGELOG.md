@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+* **The later mechanics, with sheets of our own** (phase 7, `docs/rules/mechanics.md`). Area kinds
+  `chain` (two sides from a printed middle number) and `regions` (a die marks a whole region of at
+  most its number); grids with two marks per field (`marks: 2`, the `CIRCLE` state); track orders
+  (`decreasing`, `not_decreasing`, `not_increasing`), skipping (`skip`, the `STRUCK` state), bonus
+  thresholds (`bonus_min`), bonuses between fields (`pair_bonuses`), number effects
+  (`value_bonuses`, `value_points`) and scoring by `count` and `pairs`. `?` bonuses
+  (`"?:pink|brown"`, the player names the number: `Action.place(area, field, value)`), a bonus for
+  an action track's last slot (`{"slots": 5, "bonus": "fox"}`), and the **return** action (a
+  `RETURN` decision before the second and third roll). Two original sheets use them: **Mosaik** and
+  **Zickzack** (`--sheet`, the menu's sheet chooser). The first game is unchanged (golden digests,
+  395 actions, `flat-v1` vectors).
+* Agents may name the sheets they are made for (`AgentSpec.sheets`, `plays`): `grid`, `track` and
+  the bundled network only play the first sheet; the CLI refuses them elsewhere, the menu offers
+  per sheet the agents that play it, and the coach and the analysis then rate with `heuristic`.
+  `heuristic` values the new kinds and returns. Only games on the first sheet are rated and earn
+  achievements.
+* A sheet need not have every action track (`PlayerState.available` is 0 for a missing one). The
+  text sheet and score table make room for longer area names.
+
 * **The full play experience** (phase 6). *Analyse my moves* after a game, and `clever analyse
   <record>`: every decision of a seat is played out to the end next to the best few alternatives, on
   common random rolls keyed by their place in the game (`clever.play.analysis`), and rated by its

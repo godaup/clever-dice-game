@@ -8,6 +8,10 @@ state. The base game's 395 actions:
 * ``place``: one per field (56), for bonuses and gifts;
 * the controls ``reroll``, ``skip`` and ``stop``.
 
+Sheets with more mechanics append (so the base layout never moves): a placement per field and number
+for the areas that keep numbers, when the sheet has ``?`` bonuses (the player names the number), and
+a ``return`` per die, when it has a return track.
+
 Fields are numbered through the areas in sheet order. The action objects are the engine's own
 interned ones (:class:`~clever.engine.CompiledSheet`), so :meth:`ActionSpace.to_action` returns
 exactly the objects in a game's legal lists.
@@ -19,7 +23,8 @@ from collections.abc import Sequence
 from typing import Any
 
 from clever.engine import REROLL, SKIP, STOP, Action, ActionKind, compile_sheet
-from clever.sheets import Sheet
+from clever.engine.game import RETURN_ACTION
+from clever.sheets import ANY, Sheet
 
 CONTROLS: tuple[Action, ...] = (REROLL, SKIP, STOP)
 
@@ -42,7 +47,6 @@ class ActionSpace:
         self.place_start = len(self.dice) * n_fields
         self.control_start = self.place_start + n_fields
         self._control = {action.kind: self.control_start + i for i, action in enumerate(CONTROLS)}
-        self.n = self.control_start + len(CONTROLS)
 
         interned: dict[tuple[str, str], list[Action]] = {
             (die, area_id): table for die in self.dice for area_id, _, table in compiled.routes[die]
@@ -54,6 +58,19 @@ class ActionSpace:
                 actions.append(table[f] if table is not None else Action.pick(die, area_id, f))
         actions.extend(compiled.place_actions[area_id][f] for area_id, f in self.fields)
         actions.extend(CONTROLS)
+        self._valued: dict[tuple[str, int, int], int] = {}
+        if any(bonus.kind == ANY for bonus in sheet.bonuses()):
+            for area_id, f in self.fields:
+                numbers = compiled.value_places.get(area_id)
+                for value, action in (numbers[f] if numbers is not None else {}).items():
+                    self._valued[(area_id, f, value)] = len(actions)
+                    actions.append(action)
+        self._returns: dict[str, int] = {}
+        if RETURN_ACTION in sheet.actions:
+            for die in self.dice:
+                self._returns[die] = len(actions)
+                actions.append(compiled.return_actions[die])
+        self.n = len(actions)
         self.actions: tuple[Action, ...] = tuple(actions)
 
     def index(self, action: Action) -> int:
@@ -64,7 +81,12 @@ class ActionSpace:
             return self._die_start[action.die] + self._area_start[action.area] + action.field
         if kind is ActionKind.PLACE:
             assert action.area is not None and action.field is not None
+            if action.value is not None:
+                return self._valued[(action.area, action.field, action.value)]
             return self.place_start + self._area_start[action.area] + action.field
+        if kind is ActionKind.RETURN:
+            assert action.die is not None
+            return self._returns[action.die]
         return self._control[kind]
 
     def to_action(self, index: int, legal: Sequence[Action] | None = None) -> Action:

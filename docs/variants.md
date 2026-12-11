@@ -3,9 +3,21 @@
 Working notes on the games that followed *Ganz schön clever* (all by Wolfgang Warsch, Schmidt
 Spiele). They are here to shape the engine's abstractions early: anything all of them share belongs
 in the core, and anything one of them changes must be expressible as data or as a pluggable area
-rule. These are **notes, not specifications**: each variant gets a full rules reference like
-[`rules/ganz-schoen-clever.md`](rules/ganz-schoen-clever.md) (with the sheet layout read off the
-rulebook) before it is implemented.
+rule. These are **notes, not specifications**.
+
+**What became of them (phase 7).** The project does not transcribe these games' sheets (their
+layouts and names). Their mechanics were built as general building blocks instead, described in
+[`rules/mechanics.md`](rules/mechanics.md) and shown on two original sheets,
+[*Mosaik*](rules/mosaik.md) and [*Zickzack*](rules/zickzack.md):
+
+* two-state fields;
+* track orders, skips, thresholds, bonuses between fields, number effects, and pair and count
+  scoring;
+* two-way rows (`chain`) and region grids (`regions`);
+* "?" bonuses, track-end bonuses and the return action.
+
+Still open from the list below: the number joker, the silver platter as a choice, ordered dice
+fields and conditional bonuses beyond thresholds.
 
 Sources: the official rulebooks on schmidtspiele.de. *Doppelt so clever* was read in the English
 edition (`88234_Twice_as_clever_GB.pdf`); *Clever hoch drei* (`49384_Clever_Hoch_Drei_DE.pdf`) and

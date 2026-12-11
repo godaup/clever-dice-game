@@ -27,7 +27,10 @@ best scripted agent. The engine has every rule from the rulebook, replayable gam
 copies of any position for search (`Game.fork`); a benchmark, training environments and the
 training pipeline are in place. After a game, every one of your moves can be rated against the
 best alternatives; games are saved, table games give you an Elo rating on the agents' scale, and
-the page speaks English and German. The successor games come next: see the [roadmap](ROADMAP.md).
+the page speaks English and German. Two **sheets of our own**, *Mosaik* and *Zickzack*, add the
+mechanics of later games as general building blocks: regions, two marks per field, chains, skipping
+tracks, pair tracks, number effects, "?" bonuses and the return action (see the
+[roadmap](ROADMAP.md)).
 
 ## Play in the browser
 
@@ -35,8 +38,8 @@ the page speaks English and German. The successor games come next: see the [road
 clever gui                             # opens http://127.0.0.1:8766/
 ```
 
-Play solo and see where your score lands on the rulebook's scale, or take a seat at a table of two
-to four against any of the agents. Choose a die, then one of the highlighted fields; the moves of the
+Choose a sheet, then play solo and see where your score lands on the rulebook's scale (on the first
+sheet), or take a seat at a table of two to four against any of the agents made for the sheet. Choose a die, then one of the highlighted fields; the moves of the
 other players and every bonus chain are replayed step by step. The record of each game can be
 downloaded and checked with `clever replay`. The sheet is drawn from the sheet data; no publisher
 artwork is used.
@@ -70,7 +73,8 @@ clever play -n 1 -q                    # a solo game, only the score table
 clever play -n 3 -s 7 -r game.json     # save the game record
 clever replay game.json -v             # re-simulate a record and check its result
 clever analyse game.json --seat 1 -p 6 # rate every move of a seat (--lang de, -o report.json)
-clever sheet                           # the empty score sheet and the round gifts
+clever sheet                           # the empty score sheet and the round gifts (--sheet mosaik)
+clever play -a heuristic,greedy --sheet zickzack     # a game on another sheet
 clever agents                          # the built-in agents
 clever play -a heuristic,greedy -s 3   # one game between two agents
 clever bench -a lookahead,heuristic -g 200 -p 8      # win rates at one table (seats rotate)
@@ -170,8 +174,11 @@ per core.
 
 * [Rules of *Ganz schön clever*](docs/rules/ganz-schoen-clever.md): the specification for the
   engine, including the complete score sheet layout and the rule decisions.
-* [The successor games](docs/variants.md): *Doppelt so clever*, *Clever hoch drei*, *Clever 4ever*,
-  and what they demand of the engine.
+* [Later mechanics](docs/rules/mechanics.md): the building blocks beyond the first game, and their
+  rule decisions; the original sheets [*Mosaik*](docs/rules/mosaik.md) and
+  [*Zickzack*](docs/rules/zickzack.md).
+* [The successor games](docs/variants.md): notes on *Doppelt so clever*, *Clever hoch drei*,
+  *Clever 4ever*, and what they demand of the engine (their sheets are not transcribed).
 * [Architecture](docs/architecture.md): packages, area kinds, the turn coroutine and its events,
   positions and forks, the agents and the benchmark, records, browser play, translations, the
   move analysis, saved games and ratings, the training environments and the learned agent.

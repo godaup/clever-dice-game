@@ -8,15 +8,19 @@ The area's JSON parameters are:
 * ``column_points``: points per complete column.
 * ``lines``: further lines (``{"cells": [[r, c], ...], "bonus": ..., "points": n}``), e.g. a diagonal.
 * ``count_points``: points by the number of marked fields (index = marks).
+* ``marks``: ``2`` makes every field take two marks: a number is first **circled**, then (by a
+  later die of that number) **crossed**. Lines are complete once all their fields are circled (their
+  bonuses come then); ``count_points`` count the crossed fields. An X bonus advances any field by
+  one mark.
 
-The score is the points of the complete lines plus ``count_points[marks]``.
+The score is the points of the complete lines plus ``count_points[marks]`` (crossed fields).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from clever.areas.base import BLANK_SLOT, BONUS_SLOT, CROSS, EMPTY, FIELD_SLOT, POINTS_SLOT, Area, Slot, State
+from clever.areas.base import BLANK_SLOT, BONUS_SLOT, CIRCLE, CROSS, EMPTY, FIELD_SLOT, POINTS_SLOT, Area, Slot, State
 from clever.i18n import Message, join, msg
 from clever.sheets import AreaSpec, Bonus, SheetError
 
@@ -81,18 +85,29 @@ class GridArea(Area):
         self.count_points: list[int] | None = p.get('count_points')
         if self.count_points is not None and len(self.count_points) != len(self.values) + 1:
             raise SheetError(f'area {spec.id!r}: count_points needs one entry per mark count (0..{len(self.values)})')
+        self.marks = int(p.get('marks', 1))
+        if self.marks not in (1, 2):
+            raise SheetError(f'area {spec.id!r}: a field takes one or two marks, not {self.marks}')
+        self.open_states = (EMPTY,) if self.marks == 1 else (EMPTY, CIRCLE)  # states that take another mark
 
     @property
     def size(self) -> int:
         return len(self.values)
 
     def entries(self, state: State, value: int | None) -> list[int]:
+        if self.marks == 2:
+            if value is None:
+                return [f for f, v in enumerate(state) if v == EMPTY or v == CIRCLE]
+            return [f for f in self.by_value.get(value, ()) if state[f] == EMPTY or state[f] == CIRCLE]
         if value is None:
             return [f for f, v in enumerate(state) if v == EMPTY]
         return [f for f in self.by_value.get(value, ()) if state[f] == EMPTY]
 
     def apply(self, state: State, field: int, value: int | None) -> list[Bonus]:
-        state[field] = CROSS
+        if self.marks == 2 and state[field] == CIRCLE:
+            state[field] = CROSS  # the second mark: the lines were complete already
+            return []
+        state[field] = CIRCLE if self.marks == 2 else CROSS
         return [
             line.bonus
             for line in self.lines_of[field]
@@ -108,8 +123,19 @@ class GridArea(Area):
             else:
                 points += line.points
         if self.count_points is not None:
-            points += self.count_points[self.filled(state)]
+            points += self.count_points[self.filled(state) if self.marks == 1 else state.count(CROSS)]
         return points
+
+    @property
+    def feature_size(self) -> int:
+        return self.size * self.marks
+
+    def features(self, state: State) -> list[float]:
+        """A filled flag per field; with two marks, a crossed flag per field after them."""
+        filled = [0.0 if v == EMPTY else 1.0 for v in state]
+        if self.marks == 1:
+            return filled
+        return filled + [1.0 if v == CROSS else 0.0 for v in state]
 
     def field_message(self, field: int) -> Message:
         r, c = self.positions[field]
@@ -119,11 +145,18 @@ class GridArea(Area):
         at = {pos: f for f, pos in enumerate(self.positions)}
         row_bonus = {line.fields: line.bonus for line in self.lines}
         out = []
+        width = 3 if self.marks == 1 else 5  # room for a circled number: (12)
         for r in range(self.rows):
             cells = []
             for c in range(self.columns):
                 f = at.get((r, c))
-                cells.append('  .' if f is None else ('  x' if state[f] != EMPTY else f'{self.values[f]:3d}'))
+                if f is None:
+                    text = '.'
+                elif state[f] == CIRCLE:
+                    text = f'({self.values[f]})'
+                else:
+                    text = 'x' if state[f] != EMPTY else str(self.values[f])
+                cells.append(text.rjust(width))
             fields = tuple(at[(r, c)] for c in range(self.columns) if (r, c) in at)
             bonus = row_bonus.get(fields)
             out.append(''.join(cells) + (f'  -> {bonus}' if bonus is not None else ''))
@@ -159,7 +192,11 @@ class GridArea(Area):
             dice = join([msg(die, 'area') for die in self.sum_of], ' + ')
             slots.append(Slot.note(row, 0, msg('a die counts as {dice}', dice=dice)))
             row += 1
+        if self.marks == 2:
+            slots.append(Slot.note(row, 0, msg('circle a number, then cross it; lines count circles')))
+            row += 1
         if self.count_points is not None:
             table = '  '.join(f'{n}:{points}' for n, points in enumerate(self.count_points) if n)
-            slots.append(Slot.note(row, 0, msg('marks:points  {table}', table=table)))
+            label = 'marks:points  {table}' if self.marks == 1 else 'crosses:points  {table}'
+            slots.append(Slot.note(row, 0, msg(label, table=table)))
         return tuple(slots)

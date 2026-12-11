@@ -7,7 +7,7 @@ A table game of 2-4 players is scored as one pairwise result against every oppon
 simulated games between random lineups of agents, so a human's rating is on the same scale.
 :func:`player_history` replays the human's finished games in order and returns the rating after each.
 Solo games have no opponent and are not rated (their score is the measure), and neither are games in
-which the human took hints from the coach.
+which the human took hints from the coach, nor games on another sheet than :data:`RATED_SHEET`.
 
 Regenerate the table with ``python -m clever.play.rating`` (with PyTorch installed for the network).
 """
@@ -38,6 +38,7 @@ AGENT_ELO: dict[str, int] = {
 
 ANCHOR = ('random', 1000.0)
 DEFAULT_AGENT_ELO = 1500  # agents without a fitted rating (networks from checkpoint files)
+RATED_SHEET = 'ganz_schoen_clever'  # the sheet the ratings were fitted on; games on others are not rated
 START = 1500  # a new player's rating
 K_PROVISIONAL, K = 48.0, 24.0  # the rating change per game: larger for the first PROVISIONAL games
 PROVISIONAL = 10
@@ -93,11 +94,14 @@ def update(rating: float, game: RatedGame, games_played: int) -> float:
 def rated_game(saved: dict[str, Any]) -> RatedGame | None:
     """A saved game (:meth:`~clever.play.session.HumanSession.saved`) as a rated game, if it counts.
 
-    It counts when it is finished, has opponents, and the human took no hints.
+    It counts when it is finished, has opponents, the human took no hints, and it was played on the
+    rated sheet (the agents' ratings were fitted there).
     """
     result = saved.get('result')
     players = saved.get('players') or []
     if not saved.get('finished') or not result or len(players) < 2 or saved.get('hints'):
+        return None
+    if (saved.get('config') or {}).get('sheet', RATED_SHEET) != RATED_SHEET:
         return None
     agents = tuple('' if p['agent'] == 'human' else str(p['agent']) for p in players)
     return RatedGame(str(saved['id']), tuple(result['ranks']), int(saved['human']), agents)

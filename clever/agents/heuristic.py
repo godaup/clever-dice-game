@@ -3,7 +3,8 @@
 On top of the value of the sheet after a move, an active pick is credited with the dice it leaves
 for the turn's later rolls (taking a high die early sends every lower one to the platter), and a
 reroll is rated by sampling outcomes of the pool: the mean of the best pick in each, minus the
-reroll spent.
+reroll spent. A return (bringing a die back from the platter before a roll) is rated the same way:
+the next roll with and without the die, on the same samples, minus the return spent.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import random
 from clever.agents.value import Evaluator, Weights
 from clever.agents.valued import ValuedAgent
 from clever.engine import POOL, Action, Observation, PlayerState, compile_sheet, pick_actions
-from clever.engine.game import REROLL_ACTION, ROLLS_PER_TURN
+from clever.engine.game import REROLL_ACTION, RETURN_ACTION, ROLLS_PER_TURN
 from clever.sheets import Sheet
 
 
@@ -50,15 +51,49 @@ class HeuristicAgent(ValuedAgent):
         return self.evaluator.value(player, self.clock)
 
     def turn_value(self, obs: Observation, action: Action, values: dict[str, int]) -> float:
-        rolls_left = ROLLS_PER_TURN - obs.roll
+        pool = [die for die, (_, where) in obs.dice.items() if where == POOL]
+        return self.economy(action, pool, values, ROLLS_PER_TURN - obs.roll)
+
+    def economy(self, action: Action, pool: list[str], values: dict[str, int], rolls_left: int) -> float:
+        """The value of the dice a pick from ``pool`` leaves for the ``rolls_left`` rolls after it."""
         if rolls_left <= 0:
             return 0.0
         face = values[action.die]  # type: ignore[index]
-        left = sum(
-            1 for die, (_, where) in obs.dice.items() if where == POOL and die != action.die and values[die] >= face
-        )
+        left = sum(1 for die in pool if die != action.die and values[die] >= face)
         w = self.weights
         return w.economy * sum(1 - w.economy_decay ** (left - i) for i in range(rolls_left) if left > i)
+
+    def return_value(
+        self, obs: Observation, base: PlayerState, die: str, values: dict[str, int], before: float
+    ) -> float:
+        spent = base.copy()
+        spent.spend(RETURN_ACTION)
+        cost = self.measure(spent) - before
+        pool = [d for d, (_, where) in obs.dice.items() if where == POOL]
+        later = ROLLS_PER_TURN - obs.roll - 1  # rolls after the next one
+        compiled = compile_sheet(obs.sheet)
+        gain = 0.0
+        for _ in range(self.reroll_samples):
+            rolled = dict(values)
+            for d in (*pool, die):
+                rolled[d] = self.rng.randint(1, 6)
+            with_die = [*pool, die]
+            best_with = max(
+                (
+                    self.pick(base, pick, rolled) - before + self.economy(pick, with_die, rolled, later)
+                    for pick in pick_actions(compiled, base.areas, with_die, rolled)
+                ),
+                default=0.0,
+            )
+            best_without = max(
+                (
+                    self.pick(base, pick, rolled) - before + self.economy(pick, pool, rolled, later)
+                    for pick in pick_actions(compiled, base.areas, pool, rolled)
+                ),
+                default=0.0,
+            )
+            gain += max(best_with, 0.0) - max(best_without, 0.0)
+        return cost + gain / self.reroll_samples
 
     def reroll_value(self, obs: Observation, base: PlayerState, values: dict[str, int], before: float) -> float:
         pool = [die for die, (_, where) in obs.dice.items() if where == POOL]
