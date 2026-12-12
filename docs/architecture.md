@@ -29,7 +29,7 @@ clever/
   env/       Gym-/PettingZoo-style environments: the action space and masks, encoders, vector envs
   play/      browser play: the human session, a stdlib JSON server, SVG sheets, the page (static/),
              words.py (moves and events in words), analysis.py (move ratings, the coach),
-             rating.py (Elo), achievements.py
+             review.py (the table at every decision), rating.py (Elo), achievements.py
   i18n/      translations: messages, the Translator, one catalog per language (de.json)
   ml/        (optional, PyTorch) the policy/value network and checkpoints, the neural agent,
              imitation, PPO, network-guided search; pretrained/ holds the bundled network
@@ -245,7 +245,8 @@ processes change nothing but the time.
   page's action list, the game log, the coach and the analysis all use it.
 * The API: `GET /api/options`, `POST /api/new`, `GET /api/state`, `POST /api/act` (`{"index": i}`)
   and `GET /api/record`; the coach `POST /api/hint`; the analysis `POST /api/analyse` and `GET
-  /api/analysis` (its progress, then the report); the saved games `GET /api/games`, `POST
+  /api/analysis` (its progress, then the report); the review `GET /api/review` and `GET
+  /api/review/frame?step=`; the saved games `GET /api/games`, `POST
   /api/games/open | delete`, `GET /api/games/record?id=`; `GET /api/achievements`; the language's
   catalog `GET /api/locale`. Every route takes `?lang=`. Moves are only accepted as JSON from a
   request naming a local host, so another web site cannot play through the server.
@@ -288,10 +289,30 @@ area points and the opponents' gain.
 `analyse(record, seat)` rebuilds the game from its record (`ScriptedDice`), collects the seat's
 decisions and rates them in worker processes (a `Position` pickles); the report holds every
 decision with its context, the five costliest moments and patterns (where the points went missing,
-actions left unused, what set the foxes' value). `clever analyse` prints it; the page shows the
-report with a chart of the expected margin over the game. The coach (`advise`) rates the open
+actions left unused, what set the foxes' value). `clever analyse` prints it; the page shows it in
+the review (below). The coach (`advise`) rates the open
 decision of a live game the same way on a fork. A rollout policy keeps state while it decides, so
 each rating borrows one from a pool (`rollout_policy`).
+
+### The review
+
+The page goes through a game step by step, like a chess program's game review. `play/review.py`
+replays the record (`ScriptedDice`, no agents): `Review.timeline` lists every recorded decision
+(where in the game it fell, the moves in words), and `Review.frame(step)` shows the table as it
+stood at that decision: the dice in their places, every sheet as SVG, the moves made there (their
+dice, areas and fields), the fields the decision before entered (with the bonuses those entries set
+off) and the events in between. The frame after the last decision is the end of the game. A frame
+replays the game from the start, about a millisecond for a whole game, so the server keeps nothing
+between requests; the page caches the frames it has seen and fetches the neighbours of the current
+one ahead.
+
+The analysis report's `decision` is the review's step, so the page joins them: the move list shows
+each of the player's moves with its label and loss; on the board the move played is outlined in its
+label's colour, a better move is dashed in green, and hovering over a compared move shows where it
+goes. The chart of the expected final score or margin has a cursor at the current decision and
+jumps to the one clicked. The review opens as soon as the game is over (the analysis runs alongside
+and fills the labels in when it is done); ←/→ go a decision back or on, ↑/↓ to the previous or
+next error, Home/End to the start or end, space plays the game through.
 
 ## Saved games, ratings and achievements
 
@@ -467,6 +488,9 @@ network will cost more than the environments, so bitset sheets are not needed.
 * `tests/test_analysis.py`: keyed dice give every candidate the same rolls; equal moves get equal
   values; paired errors, labels, the shortlist, immediate effects and reasons; whole reports (the
   same with any number of processes), their translation, the coach and `clever analyse`.
+* `tests/test_review.py`: every frame of games of 1–4 players on every bundled sheet matches the
+  record (its moves, the fields the decision before entered, the end's totals and ranks); unfinished
+  games, the language, and the review routes.
 * `tests/test_progress.py`: the store; saved sessions resume to the same game; the result's facts;
   Elo updates, which games are rated, the fit recovering known strengths; feats and careers.
 * `tests/test_i18n.py`: the catalogs, the translator's formatting, and a German text for everything

@@ -51,6 +51,11 @@ artwork is used.
   what the better move would have done ("forfeits a fox", "burns 2 dice for the next roll", "feeds
   the others a 6", "9.4 fewer points in green"), and patterns sum up the game. A game takes 5–10
   seconds on six cores.
+* **Review:** go through a finished game decision by decision on the live board, as in a chess
+  program's game review. The move made is outlined in the colour of its rating, a better move is
+  dashed in green, the fields entered since the decision before are shaded, and the compared moves
+  show where they go. Jump with the move list, the chart or the key moments, step with the arrow
+  keys (↑/↓ go from error to error), or let the game play through.
 * **Coach:** *Hint* rates the open decision the same way and shows the best moves. Coached games
   are kept, but not rated.
 * **Saved games:** every game is saved as you play (in `~/.clever`, or `$CLEVER_HOME`); unfinished

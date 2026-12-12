@@ -29,7 +29,7 @@ from clever.i18n import ENGLISH, Message, Translator, msg
 from clever.play.rating import RATED_SHEET
 from clever.play.svg import COLORS, color, sheet_svg
 from clever.play.words import bonus_message, event_message, move_message
-from clever.sheets import bundled_sheets, load_sheet
+from clever.sheets import Sheet, bundled_sheets, load_sheet
 from clever.storage import new_id, now
 
 HUMAN = 'human'
@@ -127,6 +127,25 @@ def menu_options(t: Translator = ENGLISH) -> dict[str, Any]:
 
 def _filled(state: Sequence[int]) -> int:
     return sum(1 for value in state if value != EMPTY)
+
+
+def sheet_card(
+    sheet: Sheet, game: Game, seat: int, view: SheetView, name: str, agent: str, t: Translator
+) -> dict[str, Any]:
+    """A seat's sheet as the page shows it: the drawing, the points per area and the actions left."""
+    score = view.score
+    return {
+        'seat': seat,
+        'name': name,
+        'agent': agent,
+        'svg': sheet_svg(sheet, game.areas, view, t),
+        'areas': dict(score.areas),
+        'foxes': score.foxes,
+        'fox_value': score.fox_value,
+        'fox_points': score.fox_points,
+        'total': score.total,
+        'actions': {a: view.available(a) for a in sheet.actions},
+    }
 
 
 class HumanSession:
@@ -263,21 +282,6 @@ class HumanSession:
         view['text'] = t.render(move_message(game, self.human, action))
         return view
 
-    def _sheet(self, seat: int, view: SheetView, names: list[str], t: Translator) -> dict[str, Any]:
-        score = view.score
-        return {
-            'seat': seat,
-            'name': names[seat],
-            'agent': self.config.seats[seat],
-            'svg': sheet_svg(self.sheet, self.game.areas, view, t),
-            'areas': dict(score.areas),
-            'foxes': score.foxes,
-            'fox_value': score.fox_value,
-            'fox_points': score.fox_points,
-            'total': score.total,
-            'actions': {a: view.available(a) for a in self.sheet.actions},
-        }
-
     def state(self, t: Translator = ENGLISH) -> dict[str, Any]:
         """The JSON-ready view of the table for the human seat, in the language of ``t``."""
         game = self.game
@@ -312,7 +316,10 @@ class HumanSession:
             'dice_fields': list(obs.dice_fields),
             'extra_used': sorted(obs.extra_used),
             'actions': [self._action(i, action, t) for i, action in enumerate(obs.legal)],
-            'sheets': [self._sheet(seat, views[seat], names, t) for seat in range(game.n)],
+            'sheets': [
+                sheet_card(self.sheet, game, seat, views[seat], names[seat], self.config.seats[seat], t)
+                for seat in range(game.n)
+            ],
             'events': [
                 {**e.to_dict(), 'text': t.render(event_message(e, game.areas, names))} for e in events[self.mark :]
             ],

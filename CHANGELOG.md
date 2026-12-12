@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+* **Game review** in the browser: a finished game step by step on the live board, with the move
+  analysis on it, as in a chess program's game review. A move list with each of your moves' label
+  and loss; the move made outlined in its label's colour, a better move dashed in green, the fields
+  entered since the decision before shaded, the compared moves shown on hover; the chart of the
+  expected score or margin with a cursor, clickable like the list and the key moments; ←/→, ↑/↓
+  (from error to error), Home/End, and playing the game through. `clever.play.review.Review` and the
+  routes `GET /api/review` and `GET /api/review/frame?step=`. The review replaces the analysis
+  dialog; it opens with *Analyse my moves* or *Review*.
+
 * **The later mechanics, with sheets of our own** (phase 7, `docs/rules/mechanics.md`). Area kinds
   `chain` (two sides from a printed middle number) and `regions` (a die marks a whole region of at
   most its number); grids with two marks per field (`marks: 2`, the `CIRCLE` state); track orders

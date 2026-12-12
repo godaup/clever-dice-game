@@ -13,6 +13,8 @@ It serves the single-page UI (``static/index.html``) and a small JSON API. Every
 - ``POST /api/hint``: the coach's best moves for the open decision (the game then counts as coached)
 - ``POST /api/analyse`` / ``GET /api/analysis``: rate the human's moves of the finished game (in the
   background; the report is saved with the game)
+- ``GET /api/review``: every decision of the current game with its moves in words;
+  ``GET /api/review/frame?step=``: the table at one of them (:mod:`clever.play.review`)
 - ``GET /api/record``: the game record as a JSON download (``clever replay`` checks it)
 - ``GET /api/games``: the saved games, newest first, and the player's rating history;
   ``POST /api/games/open`` / ``POST /api/games/delete`` with ``{"id": ...}``;
@@ -43,6 +45,7 @@ from urllib.parse import parse_qs, urlparse, urlsplit
 from clever.i18n import DEFAULT, Translator, catalog, languages
 from clever.play.achievements import achievements, earned, score
 from clever.play.rating import AGENT_ELO, DEFAULT_AGENT_ELO, START, agent_elo, player_history, rated_game
+from clever.play.review import Review
 from clever.play.session import ConfigError, GameConfig, HumanSession, menu_options
 from clever.storage import StorageError, Store
 
@@ -209,6 +212,22 @@ class PlayServer:
             state['report'] = localize(state['report'], t)
         return state
 
+    # -- the review -------------------------------------------------------------------------
+    def _review(self, t: Translator) -> Review:
+        with self.lock:
+            session = self.session
+            if session is None:
+                raise ConfigError('no game to review')
+            return Review(session.record(), session.display_names(t), session.config.seats, session.human)
+
+    def review(self, t: Translator) -> dict[str, Any]:
+        """Every decision of the current game with its moves (see :class:`~clever.play.review.Review`)."""
+        return self._review(t).timeline(t)
+
+    def review_frame(self, step: str, t: Translator) -> dict[str, Any]:
+        """The table at decision ``step`` of the current game."""
+        return self._review(t).frame(int(step), t)
+
     # -- saved games -----------------------------------------------------------------------
     def _store(self) -> Store:
         if self.store is None:
@@ -343,6 +362,8 @@ GET_ROUTES: dict[str, Callable[[PlayServer, Query], Response]] = {
     '/api/state': lambda play, q: _json({'state': play.state(_t(q))}),
     '/api/record': lambda play, q: _download(play.record(), 'clever-game.json'),
     '/api/analysis': lambda play, q: _json(play.analysis_state(_t(q))),
+    '/api/review': lambda play, q: _json(play.review(_t(q))),
+    '/api/review/frame': lambda play, q: _json(play.review_frame(q.get('step', ''), _t(q))),
     '/api/games': lambda play, q: _json(play.games(_t(q))),
     '/api/games/record': lambda play, q: _saved_record(play, q.get('id', '')),
     '/api/achievements': lambda play, q: _json(play.achievements(_t(q))),

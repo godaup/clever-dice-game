@@ -392,6 +392,10 @@ def test_the_analysis_runs_in_the_background_and_is_saved(saving: str) -> None:
     assert state['status'] == 'done' and state['report']['policy'] == 'greedy'
     assert state['report']['decisions'][0]['label_text'] and isinstance(state['report']['patterns'][0]['text'], str)
     assert _post(saving + '/api/analyse', {})[1] == {'status': 'done'}  # not run twice
+    steps = json.loads(_get(saving + '/api/review')[1])['steps']
+    for rated in state['report']['decisions']:  # the analysis rates the review's steps
+        played = [m['move'] for m in steps[rated['decision']]['moves'] if m['seat'] == 0]
+        assert played == [rated['played']['move']]
     game_id = json.loads(_get(saving + '/api/state')[1])['state']['id']
     _post(saving + '/api/new', {'seats': ['human'], 'seed': 1})
     assert json.loads(_get(saving + '/api/analysis')[1])['status'] == 'idle'

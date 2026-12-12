@@ -107,7 +107,77 @@
   table.moves { border-collapse: collapse; font-size: 13px; width: 100%; }
   table.moves th, table.moves td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
   table.moves td.num { text-align: right; white-space: nowrap; }
-  svg.chart { width: 100%; height: 170px; display: block; }
+  /* the review: the game step by step */
+  .dialog.review { width: 98vw; height: 95vh; max-height: 95vh; display: flex; flex-direction: column; padding: 12px 16px; overflow: hidden; }
+  .review-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .review-head h2 { margin: 0; }
+  .rv-nav { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1; }
+  .rv-nav button { min-width: 38px; }
+  .rv-nav button.on { background: var(--hl-strong); }
+  .rv-nav label { font-size: 13px; margin-left: 6px; }
+  .review-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(380px, 1fr) 370px; gap: 14px; margin-top: 10px; }
+  .review-grid > div { overflow-y: auto; min-height: 0; }
+  #rv-moves { border-right: 1px solid var(--line); padding-right: 6px; font-size: 13px; }
+  #rv-moves .rv-round { font-weight: 700; margin: 8px 0 2px; }
+  #rv-moves .mv { padding: 3px 6px; border-radius: 5px; cursor: pointer; line-height: 1.35; color: var(--muted); }
+  #rv-moves .mv.mine { color: var(--ink); }
+  #rv-moves .mv:hover { background: #f0f2f5; }
+  #rv-moves .mv.current { background: var(--hl); box-shadow: inset 3px 0 0 var(--ink); }
+  #rv-moves .mv .me .who { font-weight: 600; }
+  #rv-moves .loss { color: var(--accent); font-weight: 600; white-space: nowrap; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+  .dot.best { background: var(--best); } .dot.good { background: var(--good); } .dot.inaccuracy { background: var(--inaccuracy); }
+  .dot.mistake { background: var(--mistake); } .dot.blunder { background: var(--blunder); }
+  #rv-where { font-size: 15px; font-weight: 600; }
+  #rv-legend { font-size: 12px; color: var(--muted); margin: 2px 0 6px; display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  #rv-legend i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; border: 2px solid var(--line); }
+  #rv-legend i.lg-changed { background: #fff1a8; } #rv-legend i.lg-played { border: 3px solid #3f6fb5; } #rv-legend i.lg-best { border: 3px dashed var(--best); }
+  .rv-trays { display: flex; gap: 18px; flex-wrap: wrap; margin-bottom: 8px; }
+  .rv-trays .tray { min-height: 0; padding: 2px 0; gap: 6px; }
+  .rv-trays .die, .rv-trays .die svg { width: 36px; height: 36px; }
+  .rv-sheets { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+  #rv-mine-sheet { flex: 1 1 460px; max-width: 640px; }
+  #rv-others { flex: 1 1 250px; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 12px; }
+  #rv-others:empty { display: none; }
+  .sheet-card.deciding { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+  #review .field.changed > rect:first-of-type { fill: #fff1a8; }
+  #review .field.best > rect:first-of-type { stroke: var(--best); stroke-width: 4; stroke-dasharray: 5 3; }
+  #review .field.played > rect:first-of-type { stroke: var(--mv, #3f6fb5); stroke-width: 4; }
+  #review .field.focus > rect:first-of-type { stroke: #8650b8; stroke-width: 5; stroke-dasharray: none; }
+  #review [data-label="best"] { --mv: var(--best); } #review [data-label="good"] { --mv: var(--good); }
+  #review [data-label="inaccuracy"] { --mv: var(--inaccuracy); } #review [data-label="mistake"] { --mv: var(--mistake); }
+  #review [data-label="blunder"] { --mv: var(--blunder); }
+  #review .die.played { box-shadow: 0 0 0 4px var(--mv, #3f6fb5); }
+  #review .die.best::after { content: "★"; position: absolute; top: -11px; right: -8px; color: var(--best); font-size: 16px; }
+  #review .die.focus { box-shadow: 0 0 0 4px #8650b8; }
+  #rv-side { display: flex; flex-direction: column; gap: 10px; }
+  #rv-decision { font-size: 14px; line-height: 1.45; }
+  #rv-decision .where { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  #rv-decision .rv-other { color: var(--muted); }
+  #rv-decision .rv-note { margin-top: 8px; font-size: 13px; color: var(--muted); }
+  .rv-cands { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+  .rv-cands th { font-weight: 600; text-align: left; color: var(--muted); font-size: 12px; }
+  .rv-cands td, .rv-cands th { padding: 3px 4px; border-bottom: 1px solid var(--line); }
+  .rv-cands .num { text-align: right; white-space: nowrap; }
+  .rv-cands tr[data-cand]:hover { background: #f3ecfa; }
+  .rv-cands tr.top td:first-child::before { content: "★ "; color: var(--best); }
+  .rv-cands tr.played td { font-weight: 600; }
+  #rv-chart svg { width: 100%; height: auto; display: block; }
+  #rv-chart [data-step] { cursor: pointer; }
+  #rv-events { font-size: 13px; line-height: 1.45; }
+  #rv-events h3, #rv-summary h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); margin: 6px 0 4px; }
+  #rv-summary { font-size: 14px; }
+  #rv-summary .moment { cursor: pointer; }
+  #rv-summary .moment:hover { background: #f7f7f7; }
+  #rv-summary .moment.current { background: var(--hl); }
+  @media (max-width: 1250px) {
+    .dialog.review { overflow-y: auto; }
+    .review-grid { grid-template-columns: 210px 1fr; }
+    .review-grid > div { overflow: visible; }
+    #rv-moves { max-height: 70vh; overflow-y: auto; }
+    #rv-side { grid-column: 1 / -1; }
+  }
+  @media (max-width: 800px) { .review-grid { grid-template-columns: 1fr; } #rv-moves { max-height: 200px; border-right: 0; } }
   /* games and achievements */
   .game-row { display: grid; grid-template-columns: 150px 1fr auto; gap: 10px; align-items: center; padding: 8px 4px; border-bottom: 1px solid var(--line); font-size: 14px; }
   .game-row.current { background: #fffbe6; }
@@ -133,6 +203,7 @@
   <div id="status" data-i18n>Start a game.</div>
   <select id="lang" data-i18n-attrs="title" title="Language"></select>
   <label class="muted" style="font-size:13px"><input type="checkbox" id="animate" checked> <span data-i18n>animate</span></label>
+  <button id="review-btn" class="hidden" data-i18n-attrs="title" title="Go through the game step by step, with the analysis of your moves" data-i18n>Review</button>
   <button id="record-btn" data-i18n-attrs="title" title="Download the game record (clever replay checks it)" data-i18n>Record ↓</button>
   <button id="games-btn" data-i18n>Games</button>
   <button id="ach-btn" data-i18n>Achievements</button>
@@ -191,12 +262,37 @@
   </div>
 </div>
 
-<div class="overlay" id="analysis">
-  <div class="dialog wide">
-    <h2 data-i18n>Analysis of your moves</h2>
-    <div id="analysis-body"></div>
-    <div class="buttons">
-      <button id="analysis-close" class="primary" data-i18n>Close</button>
+<div class="overlay" id="review">
+  <div class="dialog review">
+    <div class="review-head">
+      <h2 data-i18n>Game review</h2>
+      <div class="rv-nav">
+        <button id="rv-first" data-i18n-attrs="title" title="The start (Home)"><span>⏮</span></button>
+        <button id="rv-prev" data-i18n-attrs="title" title="One decision back (←)"><span>◀</span></button>
+        <button id="rv-play" data-i18n-attrs="title" title="Play the game through (space)"><span>⏯</span></button>
+        <button id="rv-next" data-i18n-attrs="title" title="One decision on (→)"><span>▶</span></button>
+        <button id="rv-last" data-i18n-attrs="title" title="The end (End)"><span>⏭</span></button>
+        <button id="rv-prev-error" data-i18n-attrs="title" title="Your moves rated an inaccuracy, a mistake or a blunder (↑ ↓)" data-i18n>◀ Previous error</button>
+        <button id="rv-next-error" data-i18n-attrs="title" title="Your moves rated an inaccuracy, a mistake or a blunder (↑ ↓)" data-i18n>Next error ▶</button>
+        <label><input type="checkbox" id="rv-mine"> <span data-i18n>only my decisions</span></label>
+        <span id="rv-count" class="muted"></span>
+      </div>
+      <button id="review-close" class="primary" data-i18n>Close</button>
+    </div>
+    <div class="review-grid">
+      <div id="rv-moves"></div>
+      <div id="rv-board">
+        <div id="rv-where"></div>
+        <div id="rv-legend"><span><i class="lg-changed"></i><span data-i18n>entered since the decision before</span></span><span><i class="lg-played"></i><span data-i18n>the move made</span></span><span><i class="lg-best"></i><span data-i18n>a better move</span></span></div>
+        <div id="rv-dice" class="rv-trays"></div>
+        <div class="rv-sheets"><div id="rv-mine-sheet"></div><div id="rv-others"></div></div>
+      </div>
+      <div id="rv-side">
+        <div id="rv-decision" class="panel"></div>
+        <div id="rv-chart"></div>
+        <div id="rv-events"></div>
+        <div id="rv-summary"></div>
+      </div>
     </div>
   </div>
 </div>
@@ -242,7 +338,6 @@ let choosing = null;      // the field whose number the player is choosing (a ? 
 let busy = false;
 let animating = null;     // {skip: fn} while events replay
 let advice = null;        // the coach's moves for the open decision
-let polling = null;       // the analysis poll timer
 
 const store = {
   get(key, fallback) { try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch (e) { return fallback; } },
@@ -510,6 +605,7 @@ async function askHint() {
 
 function renderStatus() {
   if (!state) return;
+  $('review-btn').classList.toggle('hidden', !state.done);
   if (state.done) {
     $('status').innerHTML = `<b>${esc(t('Game over.'))}</b> ` + state.sheets.map((s) => `${esc(s.name)} ${s.total}`).join(' · ');
     return;
@@ -711,64 +807,18 @@ async function resultExtras() {
   } catch (err) { /* the result stands without the extras */ }
 }
 
-// ---------------------------------------------------------------- the move analysis
+// ---------------------------------------------------------------- the review: the game step by step, with the move analysis
 
-async function openAnalysis() {
-  $('result').classList.remove('open');
-  $('analysis').classList.add('open');
-  $('analysis-body').innerHTML = `<div class="muted">${esc(t('Rating every move: each candidate is played to the end of the game over the same sampled dice…'))}</div><div class="progress"><div id="analysis-bar"></div></div>`;
-  try {
-    const started = await api('/api/analyse', {});
-    if (started.status === 'done') { await showAnalysis(); return; }
-    clearInterval(polling);
-    polling = setInterval(pollAnalysis, 700);
-  } catch (err) {
-    $('analysis-body').textContent = err.message;
-  }
-}
-
-async function pollAnalysis() {
-  try {
-    const data = await api('/api/analysis');
-    if (data.status === 'running') {
-      const bar = $('analysis-bar');
-      if (bar && data.total) bar.style.width = `${Math.round(100 * data.done / data.total)}%`;
-      return;
-    }
-    clearInterval(polling);
-    if (data.status === 'done') renderAnalysis(data.report);
-    else $('analysis-body').textContent = data.error || t('The analysis failed.');
-  } catch (err) {
-    clearInterval(polling);
-    $('analysis-body').textContent = err.message;
-  }
-}
-
-async function showAnalysis() {
-  const data = await api('/api/analysis');
-  if (data.status === 'done') renderAnalysis(data.report);
-}
+const ERRORS = ['inaccuracy', 'mistake', 'blunder'];
+const FRAMES_KEPT = 60;   // frames cached in the page (each holds every sheet's drawing)
+const PLAY_DELAY = 1300;  // ms per decision when the review plays the game through
+const review = {
+  gameId: null, timeline: null, step: 0, frame: null, frames: new Map(), focus: null, playing: null,
+  status: 'idle', report: null, error: null, progress: 0, byStep: {}, polling: null,
+};
 
 function labelChip(name, count) {
   return `<span class="label ${name}">${esc(t(LABEL_NAMES[name], null, 'label'))}${count === undefined ? '' : ': ' + count}</span>`;
-}
-
-function chart(report) {
-  const values = report.decisions.map((d) => d.value);
-  if (values.length < 2) return '';
-  const w = 860, h = 170, pad = 28;
-  const lo = Math.min(...values), hi = Math.max(...values);
-  const span = Math.max(hi - lo, 1);
-  const x = (i) => pad + (w - 2 * pad) * i / (values.length - 1);
-  const y = (v) => h - pad - (h - 2 * pad) * (v - lo) / span;
-  const line = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
-  const dots = report.decisions.map((d, i) => d.label === 'best' || d.label === 'good' ? '' :
-    `<circle cx="${x(i).toFixed(1)}" cy="${y(d.value).toFixed(1)}" r="5" fill="var(--${d.label})"><title>${esc(t('Round {n}', {n: d.round}))}: ${esc(d.played.text)} (−${fmtNum(d.loss, 1)})</title></circle>`).join('');
-  const measure = report.measure === 'score' ? t('expected final score') : t('expected final margin');
-  return `<svg class="chart" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
-    <text x="${pad}" y="14" font-size="12" fill="#6f7680">${esc(measure)}: ${fmtNum(hi, 0)}</text>
-    <text x="${pad}" y="${h - 6}" font-size="12" fill="#6f7680">${fmtNum(lo, 0)}</text>
-    <polyline points="${line}" fill="none" stroke="#2b2b2b" stroke-width="2"/>${dots}</svg>`;
 }
 
 function where(d) {
@@ -778,29 +828,422 @@ function where(d) {
   return parts.join(', ') + (d.dice_text ? ' · ' + d.dice_text : '');
 }
 
-function renderAnalysis(report) {
-  const s = report.summary;
-  const measure = report.measure === 'score' ? t('final score') : t('final margin');
-  let html = `<div>${esc(t('{n} decisions, each rated by playing it and the best alternatives to the end of the game ({samples} sampled rolls, {policy}). The loss is the expected cost in {measure}.', {n: s.decisions, samples: report.samples, policy: report.policy, measure}))}</div>`;
+
+function isOpen(id) { return $(id).classList.contains('open'); }
+function sameMove(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+function lastStep() { return review.timeline.steps.length; }  // the frame after the last decision
+function seatName(seat) { return review.timeline.players[seat].name; }
+
+function moveTarget(move) {  // an encoded move (the analysis') as the frames' moves give it
+  const [kind, ...rest] = move;
+  if (kind === 'pick') return {kind, die: rest[0], area: rest[1], field: rest[2]};
+  if (kind === 'place') return {kind, area: rest[0], field: rest[1]};
+  if (kind === 'return') return {kind, die: rest[0]};
+  return {kind};
+}
+
+async function openReview(analyse) {
+  $('result').classList.remove('open');
+  $('review').classList.add('open');
+  if (review.gameId !== state.id) { review.gameId = state.id; review.step = 0; review.frame = null; }
+  review.frames.clear();
+  try {
+    review.timeline = await api('/api/review');
+  } catch (err) {
+    toast(err.message);
+    closeReview();
+    return;
+  }
+  $('rv-mine').checked = store.get('clever-review-mine', false);
+  await loadAnalysis(analyse);
+  renderMoves();
+  renderSummary();
+  goTo(review.step);
+}
+
+function closeReview() {
+  stopPlaying();
+  clearInterval(review.polling);
+  review.frames.clear();
+  $('review').classList.remove('open');
+}
+
+// -- the analysis: loaded with the review, polled while it runs
+
+async function loadAnalysis(start) {
+  let data;
+  try {
+    data = await api('/api/analysis');
+    if (data.status === 'idle' && start && state.done) {
+      await api('/api/analyse', {});
+      data = await api('/api/analysis');
+    }
+  } catch (err) {
+    data = {status: 'error', error: err.message};
+  }
+  setAnalysis(data);
+  clearInterval(review.polling);
+  if (data.status === 'running') review.polling = setInterval(pollAnalysis, 700);
+}
+
+function setAnalysis(data) {
+  review.status = data.status;
+  review.error = data.error || null;
+  review.progress = data.total ? data.done / data.total : 0;
+  review.report = data.status === 'done' ? data.report : null;
+  review.byStep = {};
+  if (review.report) for (const d of review.report.decisions) review.byStep[d.decision] = d;
+}
+
+async function pollAnalysis() {
+  let data;
+  try { data = await api('/api/analysis'); } catch (err) { data = {status: 'error', error: err.message}; }
+  if (data.status !== 'running') clearInterval(review.polling);
+  const finished = data.status !== review.status;
+  setAnalysis(data);
+  if (!isOpen('review')) return;
+  if (finished) { renderMoves(); renderSummary(); renderChart(); highlightReview(); }
+  renderDecision();
+}
+
+// -- moving through the game
+
+function shownSteps() {  // the steps the arrows go through
+  const tl = review.timeline;
+  const mine = $('rv-mine').checked;
+  const steps = tl.steps.filter((s) => !mine || s.moves.some((m) => m.seat === tl.seat)).map((s) => s.step);
+  steps.push(lastStep());
+  return steps;
+}
+
+function errorSteps() {
+  return review.report ? review.report.decisions.filter((d) => ERRORS.includes(d.label)).map((d) => d.decision) : [];
+}
+
+function nextOf(steps, delta) {
+  const k = review.step;
+  return delta > 0 ? steps.find((s) => s > k) : [...steps].reverse().find((s) => s < k);
+}
+
+function stepBy(delta) {
+  const next = nextOf(shownSteps(), delta);
+  if (next !== undefined) goTo(next);
+  else stopPlaying();
+}
+
+function errorBy(delta) {
+  const next = nextOf(errorSteps(), delta);
+  if (next !== undefined) goTo(next);
+}
+
+function frameAt(step) {
+  if (!review.frames.has(step)) {
+    const request = api(`/api/review/frame?step=${step}`);
+    request.catch(() => review.frames.delete(step));
+    review.frames.set(step, request);
+    if (review.frames.size > FRAMES_KEPT) review.frames.delete(review.frames.keys().next().value);
+  }
+  return review.frames.get(step);
+}
+
+async function goTo(step) {
+  step = Math.max(0, Math.min(lastStep(), step));
+  review.step = step;
+  review.focus = null;
+  markMove();
+  renderCount();
+  let frame;
+  try {
+    frame = await frameAt(step);
+  } catch (err) {
+    toast(err.message);
+    stopPlaying();
+    return;
+  }
+  if (review.step !== step || !isOpen('review')) return;  // moved on meanwhile
+  review.frame = frame;
+  renderBoard();
+  renderDecision();
+  renderChart();
+  renderEvents();
+  markMoment();
+  for (const near of [step + 1, step - 1]) if (near >= 0 && near <= lastStep()) frameAt(near).catch(() => {});
+}
+
+function togglePlay() {
+  if (review.playing) { stopPlaying(); return; }
+  if (review.step >= lastStep()) goTo(0);
+  review.playing = setInterval(() => stepBy(1), PLAY_DELAY);
+  $('rv-play').classList.add('on');
+}
+
+function stopPlaying() {
+  clearInterval(review.playing);
+  review.playing = null;
+  $('rv-play').classList.remove('on');
+}
+
+// -- the move list
+
+function renderMoves() {
+  const tl = review.timeline;
+  if (!tl) return;
+  const mine = $('rv-mine').checked;
+  let html = '';
+  let round = 0;
+  for (const s of tl.steps) {
+    const own = s.moves.some((m) => m.seat === tl.seat);
+    if (mine && !own) continue;
+    if (s.round !== round) {
+      round = s.round;
+      html += `<div class="rv-round">${esc(t('Round {n}', {n: round}))}</div>`;
+    }
+    const d = review.byStep[s.step];
+    const lines = s.moves.map((m) => {
+      const me = m.seat === tl.seat;
+      const dot = me && d ? `<span class="dot ${d.label}" title="${esc(t(LABEL_NAMES[d.label], null, 'label'))}"></span>` : '';
+      const loss = me && d && ERRORS.includes(d.label) ? ` <span class="loss">−${fmtNum(d.loss, 1)}</span>` : '';
+      return `<div class="${me ? 'me' : ''}">${dot}<span class="who">${esc(seatName(m.seat))}:</span> ${esc(m.text)}${loss}</div>`;
+    }).join('');
+    html += `<div class="mv${own ? ' mine' : ''}" data-step="${s.step}">${lines}</div>`;
+  }
+  html += `<div class="mv mine" data-step="${lastStep()}"><b>${esc(tl.finished ? t('Game over.') : t('Not finished'))}</b></div>`;
+  $('rv-moves').innerHTML = html;
+  markMove();
+}
+
+function markMove() {
+  const list = $('rv-moves');
+  list.querySelectorAll('.mv.current').forEach((el) => el.classList.remove('current'));
+  const el = list.querySelector(`.mv[data-step="${review.step}"]`);
+  if (el) { el.classList.add('current'); el.scrollIntoView({block: 'nearest'}); }
+}
+
+function renderCount() {
+  const n = lastStep();
+  $('rv-count').textContent = review.step < n ? t('decision {n} of {total}', {n: review.step + 1, total: n}) : '';
+}
+
+// -- the board
+
+function stepWhere(f) {
+  if (f.step >= lastStep()) return f.finished ? t('The game is over.') : t('Not finished');
+  const parts = [t('Round {n} of {rounds}', {n: f.round, rounds: review.timeline.rounds})];
+  if (f.part === 'gifts') parts.push(t('round gifts'));
+  else if (f.part === 'solo_passive') parts.push(t('your passive turn'));
+  else if (f.active !== null) parts.push(f.active === review.timeline.seat ? t('your active turn') : t("{name}'s turn", {name: seatName(f.active)}));
+  if (f.roll) parts.push(t('roll {n}', {n: f.roll}));
+  if (f.kind) parts.push(t(KIND_NAMES[f.kind]));
+  return parts.join(' · ');
+}
+
+function reviewDice(f) {
+  if (f.finished || f.part === 'gifts' || (f.part === 'active' && !f.roll)) return '';
+  const dice = Object.fromEntries(f.dice.map((d) => [d.die, d]));
+  const trays = [
+    [N('Rolled'), f.dice.filter((d) => d.location === 'pool')],
+    [N('Dice fields'), f.dice_fields.map((die) => dice[die])],
+    [N('Silver platter'), f.dice.filter((d) => d.location === 'platter')],
+  ];
+  return trays.map(([label, list]) => `<div><div class="tray-label">${esc(t(label))}</div><div class="tray">` +
+    (list.length ? list.map((d) => `<div class="die${f.extra_used.includes(d.die) ? ' used' : ''}" data-die="${esc(d.die)}" title="${esc(d.name)} ${d.value}">${dieSvg(d.value, d.color)}</div>`).join('') : '<span class="empty">—</span>') +
+    '</div></div>').join('');
+}
+
+function reviewCard(sheet, f) {
+  const deciding = f.seats.includes(sheet.seat);
+  const agent = sheet.agent && sheet.agent !== 'human' ? `<span class="agent">${esc(sheet.agent)}</span>` : '';
+  let badge = '';
+  if (f.ranks) badge = `<span class="badge">${esc(ordinal(f.ranks[sheet.seat]))}</span>`;
+  else if (f.active === sheet.seat && f.part !== 'gifts') badge = `<span class="badge">${esc(t('active'))}</span>`;
+  return `<div class="sheet-card${deciding ? ' deciding' : ''}" data-seat="${sheet.seat}">
+    <h3>${esc(sheet.name)} ${agent} ${badge}<span class="total">${sheet.total}</span></h3>${sheet.svg}</div>`;
+}
+
+function renderBoard() {
+  const f = review.frame;
+  const me = review.timeline.seat;
+  $('rv-where').textContent = stepWhere(f);
+  $('rv-dice').innerHTML = reviewDice(f);
+  $('rv-mine-sheet').innerHTML = reviewCard(f.sheets[me], f);
+  $('rv-others').innerHTML = f.sheets.filter((s) => s.seat !== me).map((s) => reviewCard(s, f)).join('');
+  highlightReview();
+}
+
+function reviewField(seat, area, field) {
+  return $('rv-board').querySelector(`.sheet-card[data-seat="${seat}"] .field[data-area="${area}"][data-field="${field}"]`);
+}
+
+function highlightReview() {
+  const f = review.frame;
+  if (!f) return;
+  const board = $('rv-board');
+  board.querySelectorAll(':is(.field, .die):is(.changed, .played, .best, .focus)').forEach((el) => {
+    el.classList.remove('changed', 'played', 'best', 'focus');
+    delete el.dataset.label;
+  });
+  for (const [seat, area, field] of f.changed) {
+    const el = reviewField(seat, area, field);
+    if (el) el.classList.add('changed');
+  }
+  const mark = (move, seat, cls, label) => {
+    const els = [];
+    if (move.area !== undefined) els.push(reviewField(seat, move.area, move.field));
+    if (move.die !== undefined) els.push(board.querySelector(`#rv-dice .die[data-die="${move.die}"]`));
+    for (const el of els) {
+      if (!el) continue;
+      el.classList.add(cls);
+      if (label) el.dataset.label = label;
+    }
+  };
+  const me = review.timeline.seat;
+  const d = review.byStep[f.step];
+  if (d && !sameMove(d.best.move, d.played.move)) mark(moveTarget(d.best.move), me, 'best');
+  for (const m of f.moves) mark(m, m.seat, 'played', m.seat === me && d ? d.label : null);
+  if (review.focus) mark(moveTarget(review.focus), me, 'focus');
+}
+
+// -- the decision, the chart, the events and the summary
+
+function analysisNote() {
+  if (review.status === 'running') {
+    return `<div class="rv-note">${esc(t('Rating every move: each candidate is played to the end of the game over the same sampled dice…'))}` +
+      `<div class="progress"><div style="width:${Math.round(100 * review.progress)}%"></div></div></div>`;
+  }
+  if (review.status === 'error') return `<div class="rv-note">${esc(review.error || t('The analysis failed.'))}</div>`;
+  if (review.status === 'idle' && state.done) return `<div class="rv-note"><button id="rv-analyse" class="small">${esc(t('Analyse my moves'))}</button></div>`;
+  return '';
+}
+
+function myDecision(m, d) {
+  if (!d) return `<div><b>${esc(t('You'))}</b>: ${esc(m.text)}</div>`;
+  let html = `<div>${labelChip(d.label)} ${esc(t('You played {move}', {move: d.played.text}))}`;
+  if (ERRORS.includes(d.label)) html += ` <b>−${fmtNum(d.loss, 1)}</b> <span class="muted">± ${fmtNum(d.se, 1)}</span>`;
+  html += '</div>';
+  if (!sameMove(d.best.move, d.played.move)) html += `<div>${esc(t('Better: {move}', {move: d.best.text}))}</div>`;
+  if (d.reason) html += `<div class="muted">${esc(t('Your move: {reason}', {reason: d.reason}))}</div>`;
+  const measure = review.report.measure === 'score' ? t('expected final score') : t('expected final margin');
+  html += `<table class="rv-cands"><tr><th>${esc(t('Moves compared'))}</th><th class="num">${esc(measure)}</th></tr>` +
+    d.candidates.map((c, i) => {
+      const cls = [sameMove(c.move, d.played.move) ? 'played' : '', sameMove(c.move, d.best.move) ? 'top' : ''].join(' ');
+      return `<tr data-cand="${i}" class="${cls}"><td>${esc(c.text)}</td><td class="num">${fmtNum(c.value, 1)}</td></tr>`;
+    }).join('') + '</table>';
+  return html;
+}
+
+function renderDecision() {
+  const f = review.frame;
+  if (!f) return;
+  const tl = review.timeline;
+  let html = `<div class="where">${esc(stepWhere(f))}</div>`;
+  if (f.step >= lastStep()) {
+    const order = tl.players.map((p) => p.seat).sort((a, b) => (f.ranks ? f.ranks[a] - f.ranks[b] : 0));
+    html += '<table class="scores">' + order.map((seat) => `<tr${f.ranks && f.ranks[seat] === 1 ? ' class="win"' : ''}><td>${f.ranks ? esc(ordinal(f.ranks[seat])) : ''}</td><td>${esc(seatName(seat))}</td><td>${f.totals[seat]}</td></tr>`).join('') + '</table>';
+  } else {
+    const d = review.byStep[f.step];
+    for (const m of f.moves) {
+      html += m.seat === tl.seat ? myDecision(m, d) : `<div class="rv-other"><b>${esc(seatName(m.seat))}</b>: ${esc(m.text)}</div>`;
+    }
+  }
+  $('rv-decision').innerHTML = html + analysisNote();
+}
+
+function renderChart() {
+  const r = review.report;
+  const el = $('rv-chart');
+  if (!r || r.decisions.length < 2) { el.innerHTML = ''; return; }
+  const ds = r.decisions;
+  const values = ds.map((d) => d.value);
+  const w = 370, h = 130, pad = 16, top = 18;
+  const lo = Math.min(...values), hi = Math.max(...values), span = Math.max(hi - lo, 1);
+  const x = (i) => pad + (w - 2 * pad) * i / (ds.length - 1);
+  const y = (v) => h - pad - (h - pad - top) * (v - lo) / span;
+  let current = -1;
+  ds.forEach((d, i) => { if (d.decision <= review.step) current = i; });
+  const line = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const dots = ds.map((d, i) => ERRORS.includes(d.label) ? `<circle cx="${x(i).toFixed(1)}" cy="${y(d.value).toFixed(1)}" r="4.5" fill="var(--${d.label})"/>` : '').join('');
+  const cursor = current < 0 ? '' : `<line x1="${x(current).toFixed(1)}" x2="${x(current).toFixed(1)}" y1="${top}" y2="${h - pad}" stroke="#2b2b2b" stroke-dasharray="3 3"/>` +
+    (ds[current].decision === review.step ? `<circle cx="${x(current).toFixed(1)}" cy="${y(values[current]).toFixed(1)}" r="6" fill="none" stroke="#2b2b2b" stroke-width="2"/>` : '');
+  const slot = (w - 2 * pad) / (ds.length - 1);
+  const hits = ds.map((d, i) => `<rect data-step="${d.decision}" x="${(x(i) - slot / 2).toFixed(1)}" y="0" width="${slot.toFixed(1)}" height="${h}" fill="transparent">` +
+    `<title>${esc(t('Round {n}', {n: d.round}))}: ${esc(d.played.text)}${ERRORS.includes(d.label) ? ` (−${fmtNum(d.loss, 1)})` : ''}</title></rect>`).join('');
+  const measure = r.measure === 'score' ? t('expected final score') : t('expected final margin');
+  el.innerHTML = `<svg viewBox="0 0 ${w} ${h}">
+    <text x="${pad}" y="12" font-size="11" fill="#6f7680">${esc(measure)}: ${fmtNum(lo, 0)} – ${fmtNum(hi, 0)}</text>
+    <polyline points="${line}" fill="none" stroke="#2b2b2b" stroke-width="1.8"/>${dots}${cursor}${hits}</svg>`;
+}
+
+function renderEvents() {
+  const events = review.frame.events;
+  $('rv-events').innerHTML = events.length ? `<h3>${esc(t('Since the decision before'))}</h3>` + events.map((e) => `<div>${esc(e)}</div>`).join('') : '';
+}
+
+function renderSummary() {
+  const r = review.report;
+  if (!r) { $('rv-summary').innerHTML = ''; return; }
+  const s = r.summary;
+  const measure = r.measure === 'score' ? t('final score') : t('final margin');
+  let html = `<h3>${esc(t('Analysis of your moves'))}</h3>`;
   html += '<div class="labels">' + LABELS.map((name) => labelChip(name, s[name])).join('') + '</div>';
   html += `<div><b>${esc(t('Expected points lost: {loss}', {loss: fmtNum(s.loss, 1)}))}</b> · ${esc(t('accuracy {pct}%', {pct: Math.round(100 * s.accuracy)}))}</div>`;
-  html += chart(report);
+  html += `<div class="muted" style="font-size:12px;margin-top:4px">${esc(t('{n} decisions, each rated by playing it and the best alternatives to the end of the game ({samples} sampled rolls, {policy}). The loss is the expected cost in {measure}.', {n: s.decisions, samples: r.samples, policy: r.policy, measure}))}</div>`;
   html += `<h3>${esc(t('Key moments'))}</h3>`;
-  if (!report.moments.length) html += `<div class="muted">${esc(t('No move cost clearly more than the noise.'))}</div>`;
-  for (const i of report.moments) {
-    const d = report.decisions[i];
-    html += `<div class="moment ${d.label}"><div class="where">${esc(where(d))}</div>` +
+  if (!r.moments.length) html += `<div class="muted">${esc(t('No move cost clearly more than the noise.'))}</div>`;
+  for (const i of r.moments) {
+    const d = r.decisions[i];
+    html += `<div class="moment ${d.label}" data-step="${d.decision}"><div class="where">${esc(where(d))}</div>` +
       `<div>${labelChip(d.label)} ${esc(t('You played {move}', {move: d.played.text}))} <b>−${fmtNum(d.loss, 1)}</b></div>` +
-      `<div>${esc(t('Better: {move}', {move: d.best.text}))}</div>` +
-      (d.reason ? `<div class="muted">${esc(t('Your move: {reason}', {reason: d.reason}))}</div>` : '') + '</div>';
+      `<div>${esc(t('Better: {move}', {move: d.best.text}))}</div></div>`;
   }
-  html += `<h3>${esc(t('Patterns'))}</h3><ul class="patterns">` + report.patterns.map((p) => `<li>${esc(p.text)}</li>`).join('') + '</ul>';
-  html += `<details><summary>${esc(t('Every move'))}</summary><table class="moves"><tr><th>${esc(t('When'))}</th><th>${esc(t('You played'))}</th><th></th><th>${esc(t('Loss'))}</th><th>${esc(t('Best'))}</th></tr>` +
-    report.decisions.map((d) => `<tr><td>${esc(where(d))}</td><td>${esc(d.played.text)}</td><td>${labelChip(d.label)}</td>` +
-      `<td class="num">${d.loss ? '−' + fmtNum(d.loss, 1) + ' ± ' + fmtNum(d.se, 1) : ''}</td><td>${d.label === 'best' ? '' : esc(d.best.text)}</td></tr>`).join('') +
-    '</table></details>';
-  $('analysis-body').innerHTML = html;
+  html += `<h3>${esc(t('Patterns'))}</h3><ul class="patterns">` + r.patterns.map((p) => `<li>${esc(p.text)}</li>`).join('') + '</ul>';
+  $('rv-summary').innerHTML = html;
+  markMoment();
 }
+
+function markMoment() {
+  $('rv-summary').querySelectorAll('.moment').forEach((el) => el.classList.toggle('current', Number(el.dataset.step) === review.step));
+}
+
+// -- controls
+
+$('review-btn').addEventListener('click', () => { if (state) openReview(false); });
+$('review-close').addEventListener('click', closeReview);
+$('rv-first').addEventListener('click', () => goTo(0));
+$('rv-prev').addEventListener('click', () => stepBy(-1));
+$('rv-next').addEventListener('click', () => stepBy(1));
+$('rv-last').addEventListener('click', () => goTo(lastStep()));
+$('rv-play').addEventListener('click', togglePlay);
+$('rv-prev-error').addEventListener('click', () => errorBy(-1));
+$('rv-next-error').addEventListener('click', () => errorBy(1));
+$('rv-mine').addEventListener('change', () => { store.set('clever-review-mine', $('rv-mine').checked); renderMoves(); });
+for (const id of ['rv-moves', 'rv-chart', 'rv-summary']) {
+  $(id).addEventListener('click', (event) => {
+    const el = event.target.closest('[data-step]');
+    if (el) goTo(Number(el.dataset.step));
+  });
+}
+$('rv-decision').addEventListener('click', (event) => {
+  if (event.target.id === 'rv-analyse') loadAnalysis(true).then(() => { renderDecision(); renderChart(); renderSummary(); });
+});
+$('rv-decision').addEventListener('mouseover', (event) => {  // a compared move shows where it goes
+  const row = event.target.closest('tr[data-cand]');
+  const d = review.frame && review.byStep[review.frame.step];
+  const move = row && d ? d.candidates[Number(row.dataset.cand)].move : null;
+  if (!sameMove(move, review.focus)) { review.focus = move; highlightReview(); }
+});
+$('rv-decision').addEventListener('mouseleave', () => { if (review.focus) { review.focus = null; highlightReview(); } });
+document.addEventListener('keydown', (event) => {  // before the game's own keys: the review covers the game
+  if (!isOpen('review') || event.target.tagName === 'SELECT') return;
+  const keys = {
+    ArrowLeft: () => stepBy(-1), ArrowRight: () => stepBy(1), ArrowUp: () => errorBy(-1), ArrowDown: () => errorBy(1),
+    Home: () => goTo(0), End: () => goTo(lastStep()), ' ': togglePlay, Escape: closeReview,
+  };
+  const action = keys[event.key];
+  if (!action) return;
+  event.preventDefault();
+  event.stopPropagation();
+  action();
+}, true);
 
 // ---------------------------------------------------------------- saved games and the rating
 
@@ -982,8 +1425,7 @@ $('ach-btn').addEventListener('click', openAchievements);
 $('ach-close').addEventListener('click', () => $('achievements').classList.remove('open'));
 $('result-new').addEventListener('click', () => { $('result').classList.remove('open'); openMenu(); });
 $('result-close').addEventListener('click', () => $('result').classList.remove('open'));
-$('result-analyse').addEventListener('click', openAnalysis);
-$('analysis-close').addEventListener('click', () => { clearInterval(polling); $('analysis').classList.remove('open'); });
+$('result-analyse').addEventListener('click', () => openReview(true));
 const download = () => { if (state) window.location.href = withLang('/api/record'); };
 $('record-btn').addEventListener('click', download);
 $('result-record').addEventListener('click', download);
@@ -1005,7 +1447,7 @@ $('lang').addEventListener('change', async (event) => {
     render();
     if ($('result').classList.contains('open')) showResult();
   }
-  if ($('analysis').classList.contains('open')) showAnalysis();
+  if (isOpen('review')) openReview(false);
 });
 
 (async function start() {

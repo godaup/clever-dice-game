@@ -113,7 +113,8 @@ bundled network.
   `words.py` (moves, bonuses, events as messages), `svg.py` (sheets drawn from the areas' layouts,
   fields tagged `data-area` / `data-field`), `analysis.py` (`rate`: candidates played out on forks
   over `KeyedDice`, common rolls keyed by their place in the game; `analyse` a record, `advise` the
-  coach), `rating.py` (`AGENT_ELO`, fitted with `python -m clever.play.rating`), `achievements.py`,
+  coach), `review.py` (`Review`: the table at every recorded decision, replayed from the record; the
+  analysis' `decision` is its step), `rating.py` (`AGENT_ELO`, fitted with `python -m clever.play.rating`), `achievements.py`,
   `server.py` (stdlib, one game, moves only from local JSON requests, `?lang=` on every route),
   `static/index.html` (vanilla JS, no build step). `clever/storage.py`: one JSON file per game under
   `$CLEVER_HOME/games/`; ratings and achievements are derived from the saved games, never stored.
